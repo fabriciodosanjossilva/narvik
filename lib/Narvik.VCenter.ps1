@@ -825,21 +825,26 @@ function Get-NarvikVCenterData {
         # snapshot still in $script:VCache during this call). A Notes timestamp
         # only replaces them when it is newer.
         $knownLastBackupByName = @{}
+        # Transmitted bytes of the last backup, known from the previous snapshot, by VM name.
+        $knownVolumeByName = @{}
         if ($null -ne $script:VCache) {
             foreach ($knownVm in @($script:VCache.VMs)) {
                 if ($null -ne $knownVm -and $null -ne $knownVm.LastBackup) {
                     $knownLastBackupByName[[string]$knownVm.Name] = $knownVm.LastBackup
+                    $knownVolumeByName[[string]$knownVm.Name] = [long]$knownVm.Volume
                 }
             }
         }
 
         # Successful backups finished since the previous snapshot may not be in the
         # Notes read for this snapshot yet. Their recorded start time is the known
-        # value when it is newer than the one from the previous snapshot.
+        # value when it is newer than the one from the previous snapshot, and their
+        # transmitted bytes follow it.
         foreach ($completedName in @($script:RecentCompletions.Keys)) {
             $recordedStart = $script:RecentCompletions[$completedName]
             if (-not $knownLastBackupByName.ContainsKey($completedName) -or $recordedStart -gt $knownLastBackupByName[$completedName]) {
                 $knownLastBackupByName[$completedName] = $recordedStart
+                $knownVolumeByName[$completedName] = [long]$script:RecentVolumes[$completedName]
             }
         }
         # Reference time for rejecting Notes timestamps that lie in the future.
@@ -932,6 +937,9 @@ function Get-NarvikVCenterData {
             $notes = [string]$vmCandidate.Notes
 
             $lastBackup = $null
+            # Transmitted bytes of the last backup. They follow the accepted timestamp:
+            # the Notes volume is taken with it, otherwise the known volume is kept.
+            $lastVolume = [long]0
             $noteBackups = ConvertFrom-NarvikVmNotes -Notes $notes
             if ($null -ne $noteBackups) {
                 $notesTimestampText = $noteBackups.Incremental.ToString('yyyy-MM-dd HH:mm:ss')
@@ -950,6 +958,7 @@ function Get-NarvikVCenterData {
                     $knownLastBackup = $knownLastBackupByName[$vmName]
                 }
                 $lastBackup = $noteBackups.Incremental
+                $takeNotesVolume = $false
                 if ($noteBackups.Incremental -gt $notesReferenceTime) {
                     $lastBackup = $knownLastBackup
                     Write-NarvikLog -Level DEBUG -Message "Notes last backup timestamp: '$vmName': ignoring $notesTimestampText because it is in the future (now $($notesReferenceTime.ToString('yyyy-MM-dd HH:mm:ss')))."
@@ -957,10 +966,22 @@ function Get-NarvikVCenterData {
                 elseif ($null -ne $knownLastBackup -and $noteBackups.Incremental -le $knownLastBackup) {
                     $lastBackup = $knownLastBackup
                     Write-NarvikLog -Level DEBUG -Message "Notes last backup timestamp: '$vmName': ignoring $notesTimestampText because it is not newer than the known last backup $($knownLastBackup.ToString('yyyy-MM-dd HH:mm:ss'))."
+                    # Notes may already show the backup recorded in RecentCompletions (same start time).
+                    $takeNotesVolume = ($script:RecentCompletions.ContainsKey($vmName) -and $noteBackups.Incremental -eq $script:RecentCompletions[$vmName])
+                }
+                else {
+                    $takeNotesVolume = $true
+                }
+                if ($takeNotesVolume) {
+                    $lastVolume = [long]$noteBackups.IncrementalVolume
+                }
+                elseif ($knownVolumeByName.ContainsKey($vmName)) {
+                    $lastVolume = [long]$knownVolumeByName[$vmName]
                 }
                 # Once Notes reflects the recorded backup start, the record is no longer needed.
                 if ($script:RecentCompletions.ContainsKey($vmName) -and $noteBackups.Incremental -le $notesReferenceTime -and $noteBackups.Incremental -ge $script:RecentCompletions[$vmName]) {
                     [void]$script:RecentCompletions.Remove($vmName)
+                    [void]$script:RecentVolumes.Remove($vmName)
                 }
                 if ($null -ne $noteBackups.Full) {
                     $currentLastFull = $null
@@ -1158,6 +1179,7 @@ function Get-NarvikVCenterData {
                 Tags              = $vmTags
                 Notes             = $notes
                 LastBackup        = $lastBackup
+                Volume            = $lastVolume
                 TotalSizeGB       = [math]::Round($totalSizeGb, 2)
                 DatastoreClusters = @($vmClusterNames | Sort-Object)
                 ManagementClass   = ''
@@ -1294,6 +1316,7 @@ function ConvertFrom-NarvikVmNotes {
     $timePattern = 'Last Run Time=''(\d{2}/\d{2}/\d{4} \d{2}:\d{2}:\d{2})'''
     $typePattern = 'Type=''([^'']*)'''
     $incrementalDate = $null
+    $incrementalVolume = $null
     $fullDate = $null
 
     foreach ($block in [regex]::Matches($normalized, $blockPattern)) {
@@ -1325,8 +1348,10 @@ function ConvertFrom-NarvikVmNotes {
 
         # A Full backup also counts as the last incremental; an incremental
         # backup never changes the last full.
+        # The volume belongs to the same block as the incremental timestamp.
         if ($null -eq $incrementalDate -or $parsed -gt $incrementalDate) {
             $incrementalDate = $parsed
+            $incrementalVolume = ConvertFrom-NarvikTransmittedText -Body $body
         }
         if ($modeMatch.Groups[1].Value -eq 'Full' -and ($null -eq $fullDate -or $parsed -gt $fullDate)) {
             $fullDate = $parsed
@@ -1338,7 +1363,34 @@ function ConvertFrom-NarvikVmNotes {
     }
 
     return [pscustomobject]@{
-        Incremental = $incrementalDate
-        Full        = $fullDate
+        Incremental       = $incrementalDate
+        IncrementalVolume = $incrementalVolume
+        Full              = $fullDate
     }
+}
+
+function ConvertFrom-NarvikTransmittedText {
+    param(
+        [string]$Body
+    )
+
+    # dsmc reports the data transmitted by the backup inside the Last Backup block:
+    #   Data Transmitted='1.234 MB'
+    # The number loses its '.' characters, its ',' becomes the decimal point, and the
+    # unit (KB, MB, GB or TB) is applied as a power of 1024. Returns the bytes, or
+    # $null when the block has no Data Transmitted value or the number is not valid.
+    $match = [regex]::Match($Body, 'Data Transmitted=''([\d,]+) ([KMGT]B)''')
+    if (-not $match.Success) {
+        return $null
+    }
+
+    $numberText = $match.Groups[1].Value.Replace('.', '').Replace(',', '.')
+    $number = 0.0
+    if (-not [double]::TryParse($numberText, [System.Globalization.NumberStyles]::AllowDecimalPoint, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$number)) {
+        Write-NarvikLog -Level WARNING -Message "Notes Data Transmitted value '$($match.Value)' is not a valid number; the transmitted volume is unknown."
+        return $null
+    }
+
+    $exponent = @{ KB = 1; MB = 2; GB = 3; TB = 4 }[$match.Groups[2].Value]
+    return [long][math]::Round($number * [math]::Pow(1024, $exponent))
 }

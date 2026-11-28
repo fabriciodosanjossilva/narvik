@@ -411,7 +411,95 @@ function Start-NarvikBackupJob {
     return $job
 }
 
+function Get-NarvikDataToSendBytes {
+    param(
+        [AllowEmptyString()]
+        [string]$Content
+    )
+
+    # Sums the values of every 'Data to Send:' line in the dsmc output. The text after
+    # the label has its '.' separators removed and is trimmed before it is read as an
+    # integer. A line whose value is not an integer is logged and skipped.
+    [long]$total = 0
+    if ([string]::IsNullOrEmpty($Content)) {
+        return $total
+    }
+
+    $label = 'Data to Send:'
+    foreach ($line in @($Content -split "\r?\n")) {
+        $index = $line.IndexOf($label)
+        if ($index -lt 0) {
+            continue
+        }
+
+        $valueText = $line.Substring($index + $label.Length).Replace('.', '').Trim()
+        $value = 0L
+        if (-not [long]::TryParse($valueText, [System.Globalization.NumberStyles]::AllowLeadingSign, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$value)) {
+            Write-NarvikLog -Level WARNING -Message "Could not read the transmitted size from dsmc line '$($line.Trim())'; it is not counted."
+            continue
+        }
+
+        $total += $value
+    }
+
+    return $total
+}
+
+function Write-NarvikVolumeFile {
+    # monitoring/volume.txt: bytes transmitted by the eligible VMs whose last backup is at
+    # or after the incremental baseline. A backup that finished after the inventory
+    # snapshot was taken is read from $script:RecentCompletions and $script:RecentVolumes.
+    # Nothing is written while no vCenter inventory has been collected.
+    if ($null -eq $script:VCache) {
+        return
+    }
+
+    $baseline = Get-NarvikBaseline -Now (Get-Date)
+    $script:VolumeBaseline = $baseline
+    [long]$total = 0
+    foreach ($vm in @($script:EligibleVMs)) {
+        $name = [string]$vm.Name
+        $lastBackup = $vm.LastBackup
+        $volume = [long]$vm.Volume
+        if ($script:RecentCompletions.ContainsKey($name) -and ($null -eq $lastBackup -or $script:RecentCompletions[$name] -gt $lastBackup)) {
+            $lastBackup = $script:RecentCompletions[$name]
+            $volume = [long]$script:RecentVolumes[$name]
+        }
+
+        if ($null -eq $lastBackup -or $lastBackup -lt $baseline) {
+            continue
+        }
+
+        $total += $volume
+    }
+
+    Write-NarvikAtomicText -Path (Join-Path $script:MonitoringDir 'volume.txt') -Content ([string]$total + "`r`n")
+}
+
+function Update-NarvikVolumeBaseline {
+    # Detects the incremental baseline rolling over. The rollover makes every eligible VM
+    # pending, so volume.txt (total is 0 right after the rollover) and pending_count.txt
+    # are rewritten here, before backups are started. Nothing is written without a cache.
+    if ($null -eq $script:VCache) {
+        return
+    }
+
+    $baseline = Get-NarvikBaseline -Now (Get-Date)
+    if ($null -ne $script:VolumeBaseline -and $baseline -eq $script:VolumeBaseline) {
+        return
+    }
+
+    Write-NarvikLog -Level INFO -Message "Incremental baseline is now $($baseline.ToString('yyyy-MM-dd HH:mm:ss')); volume and pending monitoring files are updated."
+    Write-NarvikVolumeFile
+    Update-NarvikPendingMonitoring
+}
+
 function Update-NarvikPendingMonitoring {
+    # Without a vCenter inventory there is nothing to count, so pending_count.txt is left alone.
+    if ($null -eq $script:VCache) {
+        return
+    }
+
     $pending = @()
     if ($null -ne $script:VCache) {
         $pending = @(Get-NarvikPendingVMs -Now (Get-Date))
@@ -584,8 +672,12 @@ function Complete-NarvikJobs {
             # The value is also recorded by VM name so that a vCenter snapshot that
             # was being collected while this job ran still receives it after the swap.
             $script:RecentCompletions[$job.VmName] = $job.StartTime
+            $transmittedBytes = Get-NarvikDataToSendBytes -Content $content
+            Write-NarvikLog -Level DEBUG -Message "VM '$($job.VmName)' transmitted $transmittedBytes byte(s) in this backup."
+            $script:RecentVolumes[$job.VmName] = $transmittedBytes
             try {
                 $job.VM.LastBackup = $job.StartTime
+                $job.VM.Volume = $transmittedBytes
             }
             catch {
             }
@@ -599,6 +691,7 @@ function Complete-NarvikJobs {
 
             Clear-NarvikFailure -VmName $job.VmName
             Clear-NarvikDuplicateGuid -VmName $job.VmName
+            Write-NarvikVolumeFile
         }
         else {
             $failureDetail = 'exit code unavailable'

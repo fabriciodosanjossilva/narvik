@@ -140,6 +140,13 @@ Narvik is a backup automation for "IBM Storage Protect for VMWare" on Windows Se
   certificate, default `false`); a fatal exit attaches the full log.
 - Monitoring hooks: writes `eligible_count.txt`, `eligible_vms.txt` and
   `pending_count.txt` so external tooling can watch the queue.
+- Transmitted volume: each successful backup records the bytes sent, the sum of
+  the values after `Data to Send:` in the dsmc output (`.` separators removed). The
+  vCenter snapshot reads the same figure from the `Data Transmitted='<n> <KB|MB|GB|TB>'`
+  value of the accepted `<Last Backup (IBM Spectrum Protect)>` block (units are powers
+  of 1024; `,` is the decimal separator; a value that is not a valid number leaves the
+  volume unknown). After each successful backup, `volume.txt` is rewritten with the total
+  bytes of the eligible VMs whose last backup is at or after the incremental baseline.
 - Logs: one log per VM backup plus a daily-rotated main log; the configuration
   is read and validated first, so an invalid configuration is a fatal error
   reported on stdout and leaves the existing main log untouched. The main log

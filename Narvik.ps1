@@ -66,6 +66,10 @@ $script:LastFull = @{}
 # vCenter snapshot so a refresh that was running during the backup keeps the value.
 # Entries are removed once the Notes timestamp is at least as new.
 $script:RecentCompletions = @{}
+# Bytes transmitted by those same recent successful backups, by VM name (see $script:RecentCompletions).
+$script:RecentVolumes = @{}
+# Incremental baseline used for the last write of monitoring/volume.txt; a change is a rollover.
+$script:VolumeBaseline = $null
 $script:IndependentDisks = @()
 $script:DuplicateGuid = @{}
 # Maximum simultaneous backups on one ESXi host when the one-per-host rule is

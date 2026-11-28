@@ -55,10 +55,15 @@ function Invoke-NarvikMain {
         $cacheAvailable = Update-NarvikVCenterCache
         if ($script:VCacheRefreshedThisLoop) {
             Update-NarvikEligibility -SendAlerts
+            Write-NarvikVolumeFile
         }
 
         [void](Complete-NarvikJobs)
         Read-NarvikJobOutput
+
+        # Runs before any backup is started in this cycle, so a baseline rollover
+        # resets volume.txt and pending_count.txt before VMs become pending.
+        Update-NarvikVolumeBaseline
 
         if ($script:StopRequested) {
             if ($script:ActiveJobs.Count -eq 0) {
