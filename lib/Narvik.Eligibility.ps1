@@ -545,8 +545,9 @@ function Update-NarvikEligibility {
 function Format-NarvikEligibleVmsDiscovery {
     # Builds the content of monitoring/eligible_vms.txt: a discovery-style JSON array
     # with one '{#VM_NAME}' entry per eligible VM, in $script:EligibleVMs order.
+    # The names are the sanitized folder names used under monitoring/vm/ (ConvertTo-NarvikFileName).
     $crlf = "`r`n"
-    $names = @($script:EligibleVMs | ForEach-Object { [string]$_.Name })
+    $names = @($script:EligibleVMs | ForEach-Object { ConvertTo-NarvikFileName -Name ([string]$_.Name) })
 
     $builder = New-Object System.Text.StringBuilder
     [void]$builder.Append($crlf + $crlf + '[' + $crlf)

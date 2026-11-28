@@ -1,3 +1,73 @@
+function Invoke-NarvikResetBackoffFile {
+    # reset_backoff.txt clears failure backoff. An empty file resets every VM that is
+    # currently in backoff; otherwise each non-blank line is a VM name to reset.
+    $resetFile = Join-Path $script:RootPath 'reset_backoff.txt'
+    if (-not (Test-Path -LiteralPath $resetFile -PathType Leaf)) {
+        return
+    }
+
+    try {
+        $names = @(Get-Content -LiteralPath $resetFile -ErrorAction Stop |
+            ForEach-Object { ([string]$_).Trim() } |
+            Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    }
+    catch {
+        Write-NarvikLog -Level WARNING -Message "Could not read reset backoff control file '$resetFile': $($_.Exception.Message)"
+        return
+    }
+
+    # Named VMs are checked against the eligible list, which only exists once the
+    # vCenter inventory has been loaded; keep the file until then.
+    if ($names.Count -gt 0 -and $null -eq $script:VCache) {
+        Write-NarvikLog -Level DEBUG -Message 'Reset backoff control file contains VM names, but vCenter inventory is not loaded yet; it will be processed later.'
+        return
+    }
+
+    $removed = 0
+    if ($names.Count -eq 0) {
+        $now = Get-Date
+        $inBackoff = @($script:State.failed_attempts.Keys | Where-Object { Test-NarvikBackoffActive -VmName $_ -Now $now })
+        foreach ($name in $inBackoff) {
+            [void]$script:State.failed_attempts.Remove($name)
+            $removed++
+            Write-NarvikLog -Level INFO -Message "Backoff reset for VM '$name' by reset control file."
+        }
+    }
+    else {
+        $eligibleNames = @{}
+        foreach ($vm in @($script:EligibleVMs)) {
+            $eligibleNames[[string]$vm.Name] = $true
+        }
+
+        foreach ($name in $names) {
+            if (-not $eligibleNames.ContainsKey($name)) {
+                Write-NarvikLog -Level ERROR -Message "Reset backoff control file lists '$name', which is not an eligible VM; its backoff was not reset."
+                continue
+            }
+
+            if ($script:State.failed_attempts.ContainsKey($name)) {
+                [void]$script:State.failed_attempts.Remove($name)
+                $removed++
+                Write-NarvikLog -Level INFO -Message "Backoff reset for VM '$name' by reset control file."
+            }
+            else {
+                Write-NarvikLog -Level INFO -Message "Reset control file lists VM '$name', which has no recorded backup failure; nothing to reset."
+            }
+        }
+    }
+
+    if ($removed -gt 0) {
+        Save-NarvikState
+    }
+
+    try {
+        Remove-Item -LiteralPath $resetFile -Force -ErrorAction Stop
+    }
+    catch {
+        Write-NarvikLog -Level WARNING -Message "Could not remove reset backoff control file '$resetFile': $($_.Exception.Message)"
+    }
+}
+
 function Invoke-NarvikControlFiles {
     $abortFile = Join-Path $script:RootPath 'abort.txt'
     $stopFile = Join-Path $script:RootPath 'stop.txt'
@@ -27,6 +97,8 @@ function Invoke-NarvikControlFiles {
             Write-NarvikLog -Level WARNING -Message "Could not remove stop control file '$stopFile': $($_.Exception.Message)"
         }
     }
+
+    Invoke-NarvikResetBackoffFile
 
     # suspend.txt is never deleted by Narvik; the operator removes it to resume.
     $suspendFile = Join-Path $script:RootPath 'suspend.txt'

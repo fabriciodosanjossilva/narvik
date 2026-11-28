@@ -9,7 +9,11 @@ Narvik is a backup automation for "IBM Storage Protect for VMWare" on Windows Se
   kills them and exits immediately. `suspend.txt` pauses the start of new
   backups (incremental and full) while active ones keep running; Narvik does
   not delete it, the operator removes it to resume. While it exists and a VM
-  is allocable, each main-loop cycle logs an INFO line.
+  is allocable, each main-loop cycle logs an INFO line. `reset_backoff.txt`
+  clears failure backoff: if empty, every VM currently in backoff is reset;
+  otherwise each non-blank line is a VM name whose backoff is reset (names that
+  are not eligible VMs are logged as errors). Narvik deletes the file once
+  processed.
 - Automatic inventory: reads VMs, templates, hosts, datastore clusters, VM
   folders, datacenters, datastores and hard disks, using only VMFS datastores;
   other datastore types and non-VM folders are ignored. VM folder paths include

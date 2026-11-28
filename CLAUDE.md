@@ -58,6 +58,9 @@ non-English text, convert it to English.
   (immediate — kill active backups and exit). Both are deleted by Narvik once acted on.
   `suspend.txt` blocks the start of new backups (incremental and full) while active ones
   continue; it is never deleted by Narvik — the operator removes it to resume.
+  `reset_backoff.txt` clears failure backoff: empty means every VM currently in backoff;
+  otherwise each non-blank line is an eligible VM name to reset (others are logged as
+  errors). Narvik deletes it once processed.
 - There is no test runner. `dsmc_path` in `config.json` is either an absolute path or a
   path relative to the root directory, and must point to an existing `.exe` file. Narvik
   runs `dsmc` with its own folder as the working directory (set on the child process only).
