@@ -67,7 +67,9 @@ Narvik is a backup automation for "IBM Storage Protect for VMWare" on Windows Se
   root directory. It must exist and have a `.exe` extension; the process starts with
   the executable's own folder as its working directory.
 - Concurrency control: caps simultaneous `dsmc` processes
-  (`max_backup_threads`) and, by default, never starts two backups on the same
+  (`max_backup_threads`), starts at most one new backup per main-loop cycle (so
+  consecutive starts are about 10 seconds apart, and filling `max_backup_threads`
+  from empty takes that many cycles), and, by default, never starts two backups on the same
   ESXi host at the same time. Fallback: when no other VM can be started (every
   remaining candidate is blocked only by the one-per-host rule), a VM on a host
   that already runs a backup may start anyway, so the last VMs of a large run do

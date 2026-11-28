@@ -162,18 +162,16 @@ function Invoke-NarvikMain {
             elseif ($script:ActiveJobs.Count -ge $script:Config.max_backup_threads) {
                 Write-NarvikLog -Level DEBUG -Message "Global backup limit reached ($($script:ActiveJobs.Count) of $($script:Config.max_backup_threads) active); no new backup will be started this cycle."
             }
-            while (-not $script:SuspendRequested -and $script:ActiveJobs.Count -lt $script:Config.max_backup_threads) {
+            # At most one backup is started per cycle, so consecutive starts are
+            # separated by the 10 second sleep at the end of the loop.
+            if (-not $script:SuspendRequested -and $script:ActiveJobs.Count -lt $script:Config.max_backup_threads) {
                 $selection = Select-NarvikNextBackup
-                if ($null -eq $selection) {
-                    break
+                if ($null -ne $selection) {
+                    $job = Start-NarvikBackupJob -Selection $selection
+                    if ($null -ne $job) {
+                        $startedAny = $true
+                    }
                 }
-
-                $job = Start-NarvikBackupJob -Selection $selection
-                if ($null -eq $job) {
-                    break
-                }
-
-                $startedAny = $true
             }
 
             Update-NarvikPendingMonitoring

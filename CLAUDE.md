@@ -157,7 +157,7 @@ Startup/shutdown:
   good config) → refresh/consult the vCenter inventory cache
   (`Update-NarvikVCenterCache`) → recompute eligibility when the cache refreshed
   (`Update-NarvikEligibility`) → reap finished jobs (`Complete-NarvikJobs`,
-  `Read-NarvikJobOutput`) → start new backups up to `max_backup_threads`
+  `Read-NarvikJobOutput`) → start at most one new backup per cycle, while fewer than `max_backup_threads` are running
   (`Select-NarvikNextBackup` + `Start-NarvikBackupJob`) → write monitoring/stats files.
 - The outer `try/catch/finally` around `Initialize-Narvik`/`Invoke-NarvikMain` is the
   only top-level error boundary: any uncaught exception becomes a fatal exit that logs
