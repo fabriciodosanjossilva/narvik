@@ -70,6 +70,8 @@ $script:RecentCompletions = @{}
 $script:RecentVolumes = @{}
 # Incremental baseline used for the last write of monitoring/volume.txt; a change is a rollover.
 $script:VolumeBaseline = $null
+# Last content written to monitoring/vm/<name>/volume.txt, by folder name.
+$script:VolumeVmFileContent = @{}
 $script:IndependentDisks = @()
 $script:DuplicateGuid = @{}
 # Maximum simultaneous backups on one ESXi host when the one-per-host rule is

@@ -147,6 +147,9 @@ Narvik is a backup automation for "IBM Storage Protect for VMWare" on Windows Se
   of 1024; `,` is the decimal separator; a value that is not a valid number leaves the
   volume unknown). After each successful backup, `volume.txt` is rewritten with the total
   bytes of the eligible VMs whose last backup is at or after the incremental baseline.
+  Each eligible VM also gets `monitoring/vm/<name>/volume.txt` with the volume of its last
+  backup. A VM folder of a VM that is no longer eligible is removed when it has no
+  `volume.txt`, or when that file has not been written for more than 3 days.
 - Logs: one log per VM backup plus a daily-rotated main log; the configuration
   is read and validated first, so an invalid configuration is a fatal error
   reported on stdout and leaves the existing main log untouched. The main log

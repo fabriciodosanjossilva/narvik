@@ -445,6 +445,47 @@ function Get-NarvikDataToSendBytes {
     return $total
 }
 
+function Remove-NarvikStaleVmFolders {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$VmRoot,
+
+        [Parameter(Mandatory = $true)]
+        $EligibleFolders
+    )
+
+    # Removes monitoring/vm/<name> for a VM that is no longer eligible when the folder has
+    # no volume.txt, or when that file was last written more than 3 days ago. Only direct
+    # children of $VmRoot are listed, so nothing outside it can be removed.
+    if (-not (Test-Path -LiteralPath $VmRoot -PathType Container)) {
+        return
+    }
+
+    $now = Get-Date
+    foreach ($folder in @(Get-ChildItem -LiteralPath $VmRoot -Directory)) {
+        if ($EligibleFolders.Contains($folder.Name)) {
+            continue
+        }
+
+        $volumePath = Join-Path $folder.FullName 'volume.txt'
+        if (Test-Path -LiteralPath $volumePath -PathType Leaf) {
+            $ageDays = ($now - (Get-Item -LiteralPath $volumePath).LastWriteTime).TotalDays
+            if ($ageDays -le 3) {
+                continue
+            }
+        }
+
+        try {
+            Remove-Item -LiteralPath $folder.FullName -Recurse -Force -ErrorAction Stop
+            [void]$script:VolumeVmFileContent.Remove($folder.Name)
+            Write-NarvikLog -Level INFO -Message "Removed monitoring folder of VM no longer eligible: '$($folder.Name)'."
+        }
+        catch {
+            Write-NarvikLog -Level WARNING -Message "Could not remove monitoring folder '$($folder.FullName)': $($_.Exception.Message)"
+        }
+    }
+}
+
 function Write-NarvikVolumeFile {
     # monitoring/volume.txt: bytes transmitted by the eligible VMs whose last backup is at
     # or after the incremental baseline. A backup that finished after the inventory
@@ -457,6 +498,8 @@ function Write-NarvikVolumeFile {
     $baseline = Get-NarvikBaseline -Now (Get-Date)
     $script:VolumeBaseline = $baseline
     [long]$total = 0
+    $vmRoot = Join-Path $script:MonitoringDir 'vm'
+    $eligibleFolders = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($vm in @($script:EligibleVMs)) {
         $name = [string]$vm.Name
         $lastBackup = $vm.LastBackup
@@ -464,6 +507,16 @@ function Write-NarvikVolumeFile {
         if ($script:RecentCompletions.ContainsKey($name) -and ($null -eq $lastBackup -or $script:RecentCompletions[$name] -gt $lastBackup)) {
             $lastBackup = $script:RecentCompletions[$name]
             $volume = [long]$script:RecentVolumes[$name]
+        }
+
+        # monitoring/vm/<name>/volume.txt: the volume of the VM's last backup, whatever the baseline.
+        $folderName = ConvertTo-NarvikFileName -Name $name
+        [void]$eligibleFolders.Add($folderName)
+        $vmFilePath = Join-Path (Join-Path $vmRoot $folderName) 'volume.txt'
+        $vmContent = [string]$volume + "`r`n"
+        if ($script:VolumeVmFileContent[$folderName] -ne $vmContent -or -not (Test-Path -LiteralPath $vmFilePath -PathType Leaf)) {
+            Write-NarvikAtomicText -Path $vmFilePath -Content $vmContent
+            $script:VolumeVmFileContent[$folderName] = $vmContent
         }
 
         if ($null -eq $lastBackup -or $lastBackup -lt $baseline) {
@@ -474,6 +527,7 @@ function Write-NarvikVolumeFile {
     }
 
     Write-NarvikAtomicText -Path (Join-Path $script:MonitoringDir 'volume.txt') -Content ([string]$total + "`r`n")
+    Remove-NarvikStaleVmFolders -VmRoot $vmRoot -EligibleFolders $eligibleFolders
 }
 
 function Update-NarvikVolumeBaseline {
