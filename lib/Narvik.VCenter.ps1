@@ -1023,8 +1023,7 @@ function Get-NarvikVCenterData {
                 # DiskType (raw device mapping), Persistence (independent mode),
                 # StorageFormat (provisioning) and Filename (datastore name). Reading
                 # the managed object's backing (ExtensionData) costs one round trip
-                # per disk. The values are mapped to the same strings the backing
-                # used to give (DiskMode, BackingType).
+                # per disk. BackingType is derived from the disk type string.
                 $rawDiskType = [string]$diskObject.DiskType
                 $isRdm = ($rawDiskType -match '^Raw')
                 $backingType = ''
@@ -1036,13 +1035,6 @@ function Get-NarvikVCenterData {
                 }
 
                 $persistence = [string]$diskObject.Persistence
-                $diskMode = switch ($persistence) {
-                    'Persistent' { 'persistent' }
-                    'IndependentPersistent' { 'independent_persistent' }
-                    'IndependentNonPersistent' { 'independent_nonpersistent' }
-                    'NonPersistent' { 'nonpersistent' }
-                    default { '' }
-                }
                 $isIndependent = ($persistence -match 'Independent')
 
                 $capacityKb = 0L
@@ -1128,8 +1120,6 @@ function Get-NarvikVCenterData {
                     DatastoreCluster     = $clusterName
                     DatastoreTags        = $datastoreTags
                     DatastoreClusterTags = $datastoreClusterTags
-                    DiskMode             = $diskMode
-                    BackingType          = $backingType
                 })
             }
 
@@ -1177,7 +1167,6 @@ function Get-NarvikVCenterData {
                 HostName          = $hostName
                 HostTags          = $hostTags
                 Tags              = $vmTags
-                Notes             = $notes
                 LastBackup        = $lastBackup
                 Volume            = $lastVolume
                 TotalSizeGB       = [math]::Round($totalSizeGb, 2)
@@ -1216,6 +1205,23 @@ function Get-NarvikVCenterData {
     }
     finally {
         Disconnect-NarvikVCenter
+
+        # The output object above already holds everything the cache needs. Drop the
+        # PowerCLI objects and intermediate collections so the collector can reclaim them
+        # (see Update-NarvikVCenterCache, which runs the collection after the cache swap).
+        $vmObjects = $null
+        $templateObjects = $null
+        $datastoreObjects = $null
+        $folderObjects = $null
+        $hostObjects = $null
+        $resourcePoolObjects = $null
+        $clusterObjects = $null
+        $diskObjects = $null
+        $disksByParent = $null
+        $vmViews = $null
+        $vmCandidates = $null
+        $tagViews = $null
+        $vms = $null
     }
 }
 
@@ -1253,6 +1259,19 @@ function Update-NarvikVCenterCache {
         $cache = Get-NarvikVCenterData
         $script:VCache = $cache
         $script:VCacheRefreshedThisLoop = $true
+
+        # The previous cache and the collection temporaries are unreachable now. Collecting
+        # here returns them to the OS instead of keeping the peak of the refresh resident
+        # for the rest of the hour. Runs once per refresh (about hourly).
+        $heapBeforeMB = [math]::Round([GC]::GetTotalMemory($false) / 1MB, 1)
+        $gcTimer = [System.Diagnostics.Stopwatch]::StartNew()
+        [GC]::Collect()
+        [GC]::WaitForPendingFinalizers()
+        [GC]::Collect()
+        $gcTimer.Stop()
+        $heapAfterMB = [math]::Round([GC]::GetTotalMemory($false) / 1MB, 1)
+        Write-NarvikLog -Level DEBUG -Message "Memory after vCenter inventory refresh: managed heap $heapBeforeMB MB -> $heapAfterMB MB, collection $($gcTimer.ElapsedMilliseconds) ms."
+
         Write-NarvikLog -Level INFO -Message "vCenter inventory collected: $($cache.VmCount) VM(s), $($cache.DatastoreCount) VMFS datastore(s), $($cache.DatastoreClusterCount) datastore cluster(s)."
         return $true
     }
