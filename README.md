@@ -123,7 +123,9 @@ Narvik is a backup automation for "IBM Storage Protect for VMWare" on Windows Se
   eligible.
 - Independent disks: eligible VMs that carry independent disks are still
   backed up but trigger an email alert, since snapshots may not capture them
-  consistently.
+  consistently. The alert goes to `mail_to` and, in the same message, to any
+  addresses listed in the optional `mail_to_additional_on_independent_disk`
+  (default: none); no other alert uses that list.
 - Opt-out by tag: a configurable vSphere tag (such as
   `NAO_FAZER_BACKUP_POR_SNAPSHOT`) removes a VM from backups when it is on the
   VM itself, its cluster, its resource pool, the host running it, its own VM

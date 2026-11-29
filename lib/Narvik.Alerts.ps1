@@ -454,7 +454,7 @@ function Update-NarvikIndependentDiskControl {
             [void]$body.AppendLine("Datastore: '$($disk.Datastore)'")
             [void]$body.AppendLine("Datastore cluster: '$($disk.DatastoreCluster)'")
 
-            $sent = Send-NarvikMail -Subject "[Narvik] Independent disk detected on VM '$($vm.Name)'" -Body $body.ToString()
+            $sent = Send-NarvikMail -Subject "[Narvik] Independent disk detected on VM '$($vm.Name)'" -Body $body.ToString() -ExtraRecipients @($script:Config.mail_to_additional_on_independent_disk)
             if ($sent) {
                 $script:IndependentDisks += [pscustomobject]@{
                     vm         = [string]$vm.Name

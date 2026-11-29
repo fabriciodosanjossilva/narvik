@@ -125,6 +125,7 @@ function Import-NarvikConfig {
         'smtp_password_file',
         'mail_from',
         'mail_to',
+        'mail_to_additional_on_independent_disk',
         'max_backup_threads',
         'full_backup_unrestricted_days',
         'full_backup_limited_days',
@@ -453,6 +454,7 @@ function Import-NarvikConfig {
     $smtpPasswordFile = $null
     $mailFrom = ''
     $mailTo = @()
+    $mailToAdditionalOnIndependentDisk = @()
 
     if (-not [string]::IsNullOrWhiteSpace($smtpServer)) {
         $smtpPortValue = Get-NarvikConfigValue -Config $config -Key 'smtp_port' -Default 25
@@ -498,6 +500,16 @@ function Import-NarvikConfig {
         foreach ($address in $mailTo) {
             if ($address -notmatch $emailPattern) {
                 throw [System.Exception]::new("Configuration key 'mail_to' contains an invalid email address: '$address'.")
+            }
+        }
+
+        # Optional extra recipients, notified only for the independent disk alert.
+        # Absent or empty means no extra recipients.
+        $mailToAdditionalValue = Get-NarvikConfigValue -Config $config -Key 'mail_to_additional_on_independent_disk'
+        $mailToAdditionalOnIndependentDisk = @($mailToAdditionalValue | ForEach-Object { ([string]$_).Trim() } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        foreach ($address in $mailToAdditionalOnIndependentDisk) {
+            if ($address -notmatch $emailPattern) {
+                throw [System.Exception]::new("Configuration key 'mail_to_additional_on_independent_disk' contains an invalid email address: '$address'.")
             }
         }
     }
@@ -590,6 +602,7 @@ function Import-NarvikConfig {
         smtp_password_file                    = $smtpPasswordFile
         mail_from                             = $mailFrom
         mail_to                               = $mailTo
+        mail_to_additional_on_independent_disk = $mailToAdditionalOnIndependentDisk
         max_backup_threads                    = $maxThreads
         full_backup_unrestricted_days         = $fullBackupUnrestrictedDays
         full_backup_limited_days              = $fullBackupLimitedDays
