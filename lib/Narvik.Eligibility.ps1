@@ -18,7 +18,17 @@ function Get-NarvikPendingVMs {
     )
 
     $baseline = Get-NarvikBaseline -Now $Now
-    return @($script:EligibleVMs | Where-Object { $null -eq $_.LastBackup -or $_.LastBackup -lt $baseline })
+    return @($script:EligibleVMs | Where-Object {
+        # A backup that succeeded after the last snapshot was taken is recorded in
+        # RecentCompletions, not in the snapshot object, so it counts here too.
+        # Otherwise the VM is pending again until the next snapshot.
+        $lastBackup = $_.LastBackup
+        $name = [string]$_.Name
+        if ($script:RecentCompletions.ContainsKey($name) -and ($null -eq $lastBackup -or $script:RecentCompletions[$name] -gt $lastBackup)) {
+            $lastBackup = $script:RecentCompletions[$name]
+        }
+        $null -eq $lastBackup -or $lastBackup -lt $baseline
+    })
 }
 
 function Test-NarvikTagPresent {
