@@ -23,14 +23,7 @@ Narvik does not store backup data and does not change anything in vCenter.
   - Days in neither list never receive a full backup.
   Oldest full backups run first. Incremental backups always have priority over full backups.
   If `full_backup_max_age_days` is not set, no automatic full backup is scheduled.
-- **Management class by placement.** Each datastore cluster is mapped to an IBM Storage
-  Protect management class in `datastore_cluster_to_management_class`. The management class
-  of a VM is the one mapped to the datastore cluster that holds its disks. The datastore
-  cluster is taken from the VM's disks, not from its VM folder. A VM is eligible only when all
-  its disks are in one datastore cluster and that cluster has a mapping. A VM whose disks span
-  several datastore clusters, or include a datastore outside every cluster, is not eligible,
-  and a datastore cluster without a mapping makes its VMs ineligible too. Both cases are
-  reported by email (see Alerts).
+
 - **Opt-out by vSphere tag.** A configurable tag (for example `NAO_FAZER_BACKUP_POR_SNAPSHOT`)
   excludes a VM when it is set on the VM, its cluster, its resource pool, its host, its VM
   folder, or a VMFS datastore or datastore cluster used by its disks. Tags on ancestor
@@ -39,7 +32,7 @@ Narvik does not store backup data and does not change anything in vCenter.
 ### Eligibility rules
 
 Narvik checks each VM before scheduling it. A VM that fails a rule is not backed up and is
-reported by email (see Alerts).
+reported by email.
 
 - RDM disks.
 - VM names not supported by the backup command.
@@ -61,6 +54,16 @@ Other handling:
 - **VMware Live Site Recovery placeholder VMs** are skipped without an alert.
 - **Tag exclusion is checked first.** A VM excluded by tag is not reported for any other rule.
 
+### Management class
+
+- Each datastore cluster is mapped to an IBM Storage
+  Protect management class in `datastore_cluster_to_management_class`. The management class
+  of a VM is the one mapped to the datastore cluster that holds its disks. A VM is eligible only when all
+  its disks are in one datastore cluster and that cluster has a mapping. A VM whose disks span
+  several datastore clusters, or include a datastore outside every cluster, is not eligible,
+  and a datastore cluster without a mapping makes its VMs ineligible too. Both cases are
+  reported by email.
+
 ### Concurrency and queue
 
 - **Global limit.** At most `max_backup_threads` `dsmc` processes run at the same time.
@@ -68,17 +71,14 @@ Other handling:
 - **One backup per ESXi host.** By default, no two backups run on the same host at the same time.
 - **Fallback on shared hosts.** When no other VM can start, a VM on a host that is already
   running a backup may start, up to 4 concurrent backups per host in total.
-- **Cluster priority.** `priority_clusters` gives a cluster an integer priority from -100 to 100.
-  Higher values start first and negative values start last. A cluster not listed has priority 0.
-  For example, a cluster with 50 starts before clusters at 0, and a cluster at -20 starts after them.
+- **Cluster priority.** `priority_clusters` gives a cluster a positive or negative priority.
 - **Resource pool priority.** `priority_resource_pools` gives a resource pool inside a named
-  cluster the same kind of priority, with the same range and ordering. A VM outside a resource
-  pool, or in a pool that is not listed, has priority 0.
+  cluster the same kind of priority.
 - **Queue order.** Eligible VMs are ordered by cluster priority, then resource pool priority,
-  then, for full backups, the oldest last full, then VM folder path. Priorities only change
-  the order of VMs that are waiting; a VM at priority 0 is still backed up when it is its turn.
+  then VM folder path. Priorities only change
+  the order of VMs that are waiting. Full backups are ordered by oldest last full backup.
 - **Per-cluster limit.** `cluster_max_threads` sets the maximum number of concurrent backups
-  in each cluster (default 1000).
+  in each cluster.
 
 ### Retry and error handling
 
@@ -96,11 +96,8 @@ Other handling:
   output is logged at DEBUG.
 - **vCenter inventory cache.** The inventory is cached for one hour. A failed read is retried
   after one minute.
-- **Missing or unreadable tag.** If the opt-out rule is configured and its tag assignments
-  cannot be read, no VM is backed up. If the configured tag does not exist in vCenter, all
-  backups stop and an error is logged until the tag exists or the rule is removed.
 
-### Alerts (email, SMTP)
+### Alerts by email
 
 Each email lists the affected objects. Unless stated otherwise, the same object is not
 emailed again for 24 hours.
@@ -112,51 +109,33 @@ emailed again for 24 hours.
   datastore cluster, including a disk on a datastore outside every datastore cluster, and for
   VMs whose datastore cluster has no entry in `datastore_cluster_to_management_class`.
 - **Disk size.** Emailed for disks whose size is not a multiple of 1 MiB, with the corrected
-  size and the `Set-HardDisk -capacityKB` command. Independent disks are not checked for size.
-- **Priority configuration.** Emailed when a cluster or resource pool named in
-  `priority_clusters` or `priority_resource_pools` does not exist in vCenter.
-- **Independent disks.** One email per independent disk on an eligible VM, sent to `mail_to`
-  and to `mail_to_additional_on_independent_disk`. If the email cannot be sent, it is retried
-  on the next inventory collection.
+  size and the `Set-HardDisk -capacityKB` command.
+- **Independent disks.** Emailed for independent disks on an eligible VM, sent to `mail_to`
+  and to `mail_to_additional_on_independent_disk`.
 - **Critical dsmc errors.** `ANS1030E`, `ANS1706E`, `ANS4169E` and `ANS4200E` are emailed with
-  the timestamp and the VM being backed up. The same error code is not emailed again for 6 hours.
+  the timestamp and the VM being backed up.
 - **Fatal errors.** Emailed with the exit code and the full log attached.
-
-Not emailed (logged only):
-
-- RDM disks, and disks on datastores that are not VMFS. These exclude the VM and are logged
-  at INFO.
-- A configured tag that does not exist in vCenter. It is logged as an error, and all backups
-  stop until the tag exists or the rule is removed.
-- Tag-excluded VMs, and VMs with no disks.
-
-SMTP supports optional SSL and authentication. Credentials are read from files.
-`smtp_ignore_certificate` (default `false`) skips validation of the SMTP server certificate.
 
 ### Monitoring and reports
 
 - **Queue files.** `eligible_count.txt`, `eligible_vms.txt` and `pending_count.txt` are written
   for external tools.
-- **Transferred volume.** Each successful backup records the bytes sent, from the `Data to Send:`
-  line of the `dsmc` output. After each successful backup, `volume.txt` is rewritten with the
+- **Transferred volume.** Each successful backup records the bytes sent. After each successful backup, `volume.txt` is rewritten with the
   total for the eligible VMs whose last backup is at or after the incremental baseline. Each
   eligible VM also has `monitoring/vm/<name>/volume.txt`.
 - **Logs.** One log per VM backup under `log/vm/`, and a daily-rotated main log under `log/narvik/`.
-  Set `debug` to `true` for decision logs: inventory cache use, scheduling skips, backoff,
-  full-backup window and alert suppression.
+  Set `debug` to `true` for verbose logs.
 
 ### Operation
 
 - **Read-only towards vCenter.** Narvik reads inventory and tags. It does not create, change or
   delete objects in vCenter.
-- **Preview mode.** `dsmc_use_preview: true` (the shipped default) passes `-preview` to `dsmc`,
+- **Preview mode.** `dsmc_use_preview: true` passes `-preview` to `dsmc`,
   so nothing is backed up.
-- **Live configuration reload.** `config.json` is re-read every cycle. An invalid change is
-  rejected and the last valid configuration stays in use. An invalid configuration at startup
-  is a fatal error reported on stdout.
+- **Live configuration reload.** `config.json` is re-read every cycle.
 - **Single instance.** A second copy using the same root folder is refused.
-- **Credentials in files.** The vCenter password and SMTP password are read from files in the
-  root folder, not from `config.json`.
+- **Credentials in files.** The vCenter password and SMTP password are read from specific files in the
+  root folder.
 - **Control files.** Files placed in the root folder control the running daemon:
 
   | File | Effect |
@@ -181,9 +160,6 @@ SMTP supports optional SSL and authentication. Credentials are read from files.
    `config.json` and fill in the settings. Create the password files it refers to.
 3. Run `Narvik.ps1 <root-folder>`. Narvik creates its `log`, `control` and `monitoring`
    folders as needed.
-
-`config.example.json` is a template. Narvik reads `config.json` from the root folder, not the
-example file.
 
 ## Scope
 
