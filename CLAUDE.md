@@ -207,14 +207,14 @@ Inventory and eligibility:
 Backup execution:
 - `Start-NarvikBackupJob` builds the `dsmc backup vm` command line (quoting via
   `Quote-NarvikWindowsArgument`, required `-optfile`/`-asnodename`, optional `-VMBACKUPUPDATEGUID`/
-  `-mode IFFull`) and launches it as a background job, logging to a per-VM file under
+  `-mode=IFFull`) and launches it as a background job, logging to a per-VM file under
   `log/vm/`.
 - `Complete-NarvikJobs`/`Read-NarvikJobOutput`/`Invoke-NarvikAnsErrorScan` monitor
   running jobs, scan output for `ANS<digits>E` codes, and determine success purely from
   exit code 0 plus "backed-up objects" appearing in the output. On failure, `Get-NarvikAnsFragments`
   lines containing `ANS<digits>[EW]` are logged at INFO, then the full output at DEBUG. `ANS1715E` triggers the self-healing
   duplicate-GUID retry (`Set-NarvikDuplicateGuid` → next attempt adds
-  `-VMBACKUPUPDATEGUID -mode IFFull`).
+  `-VMBACKUPUPDATEGUID -mode=IFFull`).
 - Last-backup timestamps are read back from the VM's vCenter Notes field
   (`ConvertFrom-NarvikVmNotes`, parsing the `<Last Backup (IBM Spectrum Protect)>`
   block), but a Notes timestamp only replaces the known value when it is newer (see

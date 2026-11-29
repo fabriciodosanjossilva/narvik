@@ -291,7 +291,7 @@ function Select-NarvikNextBackup {
 
         $forceFull = $script:DuplicateGuid.ContainsKey($selectedVm.Name)
         if ($forceFull) {
-            Write-NarvikLog -Level DEBUG -Message "VM '$($selectedVm.Name)' has the duplicate GUID flag; the next backup will use -VMBACKUPUPDATEGUID and -mode IFFull."
+            Write-NarvikLog -Level DEBUG -Message "VM '$($selectedVm.Name)' has the duplicate GUID flag; the next backup will use -VMBACKUPUPDATEGUID and -mode=IFFull."
         }
         return [pscustomobject]@{
             VM        = $selectedVm

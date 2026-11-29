@@ -286,7 +286,7 @@ function Set-NarvikDuplicateGuid {
 
     $script:DuplicateGuid[$VmName] = $true
     Save-NarvikState
-    Write-NarvikLog -Level WARNING -Message "VM '$VmName' reported ANS1715E; the next backup will use -VMBACKUPUPDATEGUID and -mode IFFull."
+    Write-NarvikLog -Level WARNING -Message "VM '$VmName' reported ANS1715E; the next backup will use -VMBACKUPUPDATEGUID and -mode=IFFull."
 }
 
 function Clear-NarvikDuplicateGuid {
@@ -345,8 +345,7 @@ function Start-NarvikBackupJob {
     }
 
     if ($isFull) {
-        [void]$arguments.Add('-mode')
-        [void]$arguments.Add('IFFull')
+        [void]$arguments.Add('-mode=IFFull')
     }
 
     if ($script:Config.dsmc_use_preview) {

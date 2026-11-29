@@ -83,7 +83,7 @@ Other handling:
 ### Retry and error handling
 
 - **Duplicate GUID recovery.** When `dsmc` reports `ANS1715E`, the VM is retried with
-  `-VMBACKUPUPDATEGUID` and `-mode IFFull`. The full backup forced by this rule runs
+  `-VMBACKUPUPDATEGUID` and `-mode=IFFull`. The full backup forced by this rule runs
   regardless of `full_backup_max_age_days`.
 - **Failure backoff.** After a failed backup, the VM waits `backup_error_backoff_base_minutes`
   (default 1). Each further consecutive failure multiplies the wait by
