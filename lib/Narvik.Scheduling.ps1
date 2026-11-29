@@ -281,23 +281,25 @@ function Select-NarvikNextBackup {
             }
         }
 
-        if ($null -eq $selectedVm) {
-            return $null
-        }
+        # When no pending VM can start (all in backoff, or blocked by host/cluster
+        # limits), fall through to the full backup path below so free slots are not
+        # left idle. The full path applies the same allocation checks, so VMs in
+        # backoff still cannot start a full backup.
+        if ($null -ne $selectedVm) {
+            if ($shared) {
+                Write-NarvikSharedHostDebug -Vm $selectedVm -Kind 'Backup'
+            }
 
-        if ($shared) {
-            Write-NarvikSharedHostDebug -Vm $selectedVm -Kind 'Backup'
-        }
-
-        $forceFull = $script:DuplicateGuid.ContainsKey($selectedVm.Name)
-        if ($forceFull) {
-            Write-NarvikLog -Level DEBUG -Message "VM '$($selectedVm.Name)' has the duplicate GUID flag; the next backup will use -VMBACKUPUPDATEGUID and -mode=IFFull."
-        }
-        return [pscustomobject]@{
-            VM        = $selectedVm
-            Mode      = 'Incremental'
-            IsFull    = [bool]$forceFull
-            ForceFull = [bool]$forceFull
+            $forceFull = $script:DuplicateGuid.ContainsKey($selectedVm.Name)
+            if ($forceFull) {
+                Write-NarvikLog -Level DEBUG -Message "VM '$($selectedVm.Name)' has the duplicate GUID flag; the next backup will use -VMBACKUPUPDATEGUID and -mode=IFFull."
+            }
+            return [pscustomobject]@{
+                VM        = $selectedVm
+                Mode      = 'Incremental'
+                IsFull    = [bool]$forceFull
+                ForceFull = [bool]$forceFull
+            }
         }
     }
 
