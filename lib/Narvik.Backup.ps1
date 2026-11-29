@@ -445,6 +445,43 @@ function Get-NarvikDataToSendBytes {
     return $total
 }
 
+function Get-NarvikBackupTimeFromOutput {
+    param(
+        [AllowEmptyString()]
+        [string]$Content
+    )
+
+    # Returns the time dsmc logged on the first line containing 'VM Configuration [Sent]'.
+    # The line starts with the timestamp in dd/MM/yyyy HH:mm:ss form. Returns $null when
+    # there is no such line or its timestamp cannot be parsed.
+    if ([string]::IsNullOrEmpty($Content)) {
+        return $null
+    }
+
+    $marker = 'VM Configuration [Sent]'
+    foreach ($line in @($Content -split "\r?\n")) {
+        if ($line.IndexOf($marker) -lt 0) {
+            continue
+        }
+
+        $match = [regex]::Match($line, '\d{2}/\d{2}/\d{4} \d{2}:\d{2}:\d{2}')
+        if (-not $match.Success) {
+            Write-NarvikLog -Level WARNING -Message "Could not read the backup time from dsmc line '$($line.Trim())'."
+            return $null
+        }
+
+        $parsed = [datetime]::MinValue
+        if (-not [datetime]::TryParseExact($match.Value, 'dd/MM/yyyy HH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$parsed)) {
+            Write-NarvikLog -Level WARNING -Message "Could not parse the backup time '$($match.Value)' from dsmc line '$($line.Trim())'."
+            return $null
+        }
+
+        return $parsed
+    }
+
+    return $null
+}
+
 function Remove-NarvikStaleVmFolders {
     param(
         [Parameter(Mandatory = $true)]
@@ -722,23 +759,31 @@ function Complete-NarvikJobs {
         if ($success) {
             Write-NarvikLog -Level INFO -Message "Backup completed successfully for VM '$($job.VmName)' (PID $($job.Process.Id), exit code 0)."
 
-            # The last backup is the time the backup started, not when it finished.
-            # The value is also recorded by VM name so that a vCenter snapshot that
-            # was being collected while this job ran still receives it after the swap.
-            $script:RecentCompletions[$job.VmName] = $job.StartTime
+            # The last backup is the time dsmc logged 'VM Configuration [Sent]', which is
+            # when the backup began on the dsmc side. If that line is missing, the time
+            # Narvik started the process is used instead. The value is also recorded by
+            # VM name so that a vCenter snapshot that was being collected while this job
+            # ran still receives it after the swap.
+            $backupTime = Get-NarvikBackupTimeFromOutput -Content $content
+            if ($null -eq $backupTime) {
+                Write-NarvikLog -Level WARNING -Message "VM '$($job.VmName)': no 'VM Configuration [Sent]' time in dsmc output; using the backup start time $($job.StartTime.ToString('yyyy-MM-dd HH:mm:ss'))."
+                $backupTime = $job.StartTime
+            }
+
+            $script:RecentCompletions[$job.VmName] = $backupTime
             $transmittedBytes = Get-NarvikDataToSendBytes -Content $content
             Write-NarvikLog -Level DEBUG -Message "VM '$($job.VmName)' transmitted $transmittedBytes byte(s) in this backup."
             $script:RecentVolumes[$job.VmName] = $transmittedBytes
             try {
-                $job.VM.LastBackup = $job.StartTime
+                $job.VM.LastBackup = $backupTime
                 $job.VM.Volume = $transmittedBytes
             }
             catch {
             }
 
             if ($content -match 'Incremental Forever - Full') {
-                # Same rule as the last backup: the start time, not the completion time.
-                $script:LastFull[$job.VmName] = $job.StartTime
+                # Same rule as the last backup: the dsmc backup time, not the completion time.
+                $script:LastFull[$job.VmName] = $backupTime
                 Save-NarvikLastFull
                 Write-NarvikLog -Level INFO -Message "Full backup recorded for VM '$($job.VmName)'."
             }
