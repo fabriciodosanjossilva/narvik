@@ -36,6 +36,21 @@ parameters, functions, and file names) must be written in English. Comments and
 documentation in this repo are also kept in English. When you touch existing
 non-English text, convert it to English.
 
+## README.md
+
+`README.md` is written for a backup administrator who is evaluating Narvik as a coordinator
+on top of an existing IBM Storage Protect for VMware deployment. Rules for changing it:
+
+- Describe the features Narvik has. Do not compare it with plain `dsmc`, do not list
+  weaknesses of the existing setup, and do not try to persuade the reader.
+- No "why use this" or productivity-gain sections.
+- Leave out implementation details (function names, file layout, internal algorithms)
+  unless they change what the operator sees or does. Config keys and operator control
+  files stay, because the operator needs them.
+- Before editing, check that the change adds a feature, corrects a wrong statement, or
+  changes operator-facing behavior. If it only rephrases or adds persuasion, leave the file alone.
+- Keep it in English, as required by the Language section above.
+
 ## Running / exercising the code
 
 - Requires Windows PowerShell 5.1+ and the `VMware.VimAutomation.Core` PowerCLI module
