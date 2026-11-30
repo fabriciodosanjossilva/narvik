@@ -333,9 +333,14 @@ function Select-NarvikNextBackup {
     }
 
     # Priority is the primary criterion for full backups too; resource pool
-    # priority comes next and the oldest full backup breaks ties before the
-    # folder path and the name.
-    $selected = @($fullCandidates | Sort-Object -Property @{ Expression = { [int]$_.VM.ClusterPriority }; Descending = $true }, @{ Expression = { [int]$_.VM.ResourcePoolPriority }; Descending = $true }, LastFull, @{ Expression = { $_.VM.FolderPath } }, @{ Expression = { $_.VM.Name } } | Select-Object -First 1)[0]
+    # priority comes next, then the oldest full backup, then the smaller VM
+    # (ascending size), and the name last.
+    $selected = @($fullCandidates | Sort-Object -Property `
+        @{ Expression = { [int]$_.VM.ClusterPriority }; Descending = $true }, `
+        @{ Expression = { [int]$_.VM.ResourcePoolPriority }; Descending = $true }, `
+        LastFull, `
+        @{ Expression = { [double]$_.VM.TotalSizeGB } }, `
+        @{ Expression = { $_.VM.Name } } | Select-Object -First 1)[0]
 
     if ($shared -and (Test-NarvikHostActive -HostName $selected.VM.HostName)) {
         Write-NarvikSharedHostDebug -Vm $selected.VM -Kind 'Full backup'

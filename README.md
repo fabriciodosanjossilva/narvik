@@ -76,7 +76,8 @@ Other handling:
   cluster the same kind of priority.
 - **Queue order.** Eligible VMs are ordered by cluster priority, then resource pool priority,
   then VM folder path. Priorities only change
-  the order of VMs that are waiting. Full backups are ordered by oldest last full backup.
+  the order of VMs that are waiting. Full backups are ordered by cluster priority, then resource
+  pool priority, then oldest last full backup, then smallest VM size.
 - **Per-cluster limit.** `cluster_max_threads` sets the maximum number of concurrent backups
   in each cluster.
 
