@@ -492,7 +492,8 @@ function Update-NarvikForeignDatastoreControl {
 
     $changed = $false
     $kept = @()
-    foreach ($entry in @($script:ForeignDatastoreAlerts)) {
+    # Sorted by VM so the log lines of one VM are consecutive.
+    foreach ($entry in @($script:ForeignDatastoreAlerts | Sort-Object -Property vm, kind, file)) {
         $key = "$($entry.vm)|$($entry.kind)|$($entry.file)"
         if ($current.ContainsKey($key)) {
             $kept += $entry
@@ -531,8 +532,12 @@ function Update-NarvikForeignDatastoreControl {
 
         if ($due) {
             $cases = @($current.Values | Sort-Object -Property VM, Kind, File)
-            foreach ($key in $newKeys) {
-                $case = $current[$key]
+            # Iterate the sorted case list (not the hashtable keys) so that all new cases of
+            # one VM are logged on consecutive lines.
+            foreach ($case in $cases) {
+                if ($newKeys -notcontains "$($case.VM)|$($case.Kind)|$($case.File)") {
+                    continue
+                }
                 Write-NarvikLog -Level WARNING -Message "Powered-on VM '$($case.VM)' references VMFS datastore '$($case.Datastore)' through $($case.Kind): '$($case.File)' (home datastore '$($case.HomeDatastore)')."
             }
 
