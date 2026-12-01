@@ -87,7 +87,17 @@ function Get-NarvikBackoffUntil {
         $minutes = $script:Config.backup_error_backoff_max_minutes
     }
 
-    return $entry.last_attempt.AddMinutes($minutes)
+    $until = $entry.last_attempt.AddMinutes($minutes)
+
+    # Never keep a VM in backoff past the next incremental baseline rollover. The
+    # baseline in effect at the failure is B; B + 1 day is the next occurrence of
+    # incremental_baseline_time after the failure, so a retry is allowed once it rolls over.
+    $nextBaseline = (Get-NarvikBaseline -Now $entry.last_attempt).AddDays(1)
+    if ($until -gt $nextBaseline) {
+        $until = $nextBaseline
+    }
+
+    return $until
 }
 
 function Test-NarvikBackoffActive {

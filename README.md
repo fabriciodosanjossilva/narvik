@@ -89,7 +89,9 @@ Other handling:
 - **Failure backoff.** After a failed backup, the VM waits `backup_error_backoff_base_minutes`
   (default 1). Each further consecutive failure multiplies the wait by
   `backup_error_backoff_factor` (default 4), up to `backup_error_backoff_max_minutes`
-  (default 720). The count resets after a successful backup.
+  (default 720). The wait never extends past the next occurrence of `incremental_baseline_time`,
+  so the VM is eligible for a retry when the baseline rolls over.
+  The count resets after a successful backup.
 - **Success check.** A backup is successful only when `dsmc` exits with code 0 and reports
   backed-up objects in its output.
 - **dsmc error scanning.** Lines containing an `ANS<digits>E` code are logged as warnings.
