@@ -299,6 +299,122 @@ function Get-NarvikTaggedMoRefs {
     return ,$taggedMoRefs
 }
 
+function Get-NarvikDatastoreNameFromPath {
+    # Datastore name from a vSphere path '[datastore name] folder/file'; empty when there is none.
+    param(
+        [string]$Path
+    )
+
+    if ($Path -match '^\[(.+?)\]') {
+        return $matches[1]
+    }
+    return ''
+}
+
+function Get-NarvikForeignDatastoreCases {
+    # Powered-on VMs that reference a VMFS datastore other than the one holding their
+    # .vmx file. References checked: virtual disks (including the RDM mapping file, the
+    # backing of a raw device mapping), CD/DVD ISO images, floppy images, and VM files
+    # from the layout (swap, snapshot, suspend, log, nvram and so on). Disk descriptor
+    # and extent files are covered by their disk. Datastores of other types (NFS, vSAN)
+    # are not references for this check. Not related to backup eligibility or tags.
+    param(
+        [object[]]$Views,
+        [hashtable]$DatastoreIdByName,
+        [hashtable]$DatastoreMap
+    )
+
+    $cases = [System.Collections.Generic.List[object]]::new()
+    foreach ($view in @($Views)) {
+        if ($null -eq $view -or [string]$view.Runtime.PowerState -ne 'poweredOn') {
+            continue
+        }
+
+        $config = $view.Config
+        if ($null -eq $config -or $null -eq $config.Files) {
+            continue
+        }
+        $vmName = [string]$view.Name
+        $homeName = Get-NarvikDatastoreNameFromPath -Path ([string]$config.Files.VmPathName)
+        if ([string]::IsNullOrWhiteSpace($homeName)) {
+            continue
+        }
+
+        $references = [System.Collections.Generic.List[object]]::new()
+        foreach ($device in @($config.Hardware.Device)) {
+            if ($null -eq $device -or $null -eq $device.Backing) {
+                continue
+            }
+            $deviceType = $device.GetType().Name
+            $backingType = $device.Backing.GetType().Name
+            $kind = $null
+            if ($deviceType -eq 'VirtualDisk') {
+                $kind = 'Disk'
+                if ($backingType -eq 'VirtualDiskRawDiskMappingVer1BackingInfo') {
+                    $kind = 'RDM mapping file'
+                }
+            }
+            elseif ($deviceType -eq 'VirtualCdrom' -and $backingType -eq 'VirtualCdromIsoBackingInfo') {
+                $kind = 'CD/DVD ISO'
+            }
+            elseif ($deviceType -eq 'VirtualFloppy' -and $backingType -eq 'VirtualFloppyImageBackingInfo') {
+                $kind = 'Floppy image'
+            }
+            if ($null -eq $kind) {
+                continue
+            }
+            [void]$references.Add([pscustomobject]@{ Kind = $kind; File = [string]$device.Backing.FileName })
+        }
+
+        foreach ($layoutFile in @($view.LayoutEx.File)) {
+            if ($null -eq $layoutFile) {
+                continue
+            }
+            $fileType = [string]$layoutFile.Type
+            if ($fileType -in @('diskDescriptor', 'diskExtent', 'digest')) {
+                continue
+            }
+            [void]$references.Add([pscustomobject]@{ Kind = "VM file ($fileType)"; File = [string]$layoutFile.Name })
+        }
+
+        $seen = @{}
+        foreach ($reference in $references) {
+            $datastoreName = Get-NarvikDatastoreNameFromPath -Path $reference.File
+            if ([string]::IsNullOrWhiteSpace($datastoreName) -or $datastoreName -eq $homeName) {
+                continue
+            }
+            if (-not $DatastoreIdByName.ContainsKey($datastoreName)) {
+                continue
+            }
+            $datastoreId = [string]$DatastoreIdByName[$datastoreName]
+            if ([string]::IsNullOrWhiteSpace($datastoreId)) {
+                # Name shared by more than one datastore: cannot be classified.
+                Write-NarvikLog -Level DEBUG -Message "Foreign datastore check: VM '$vmName' references ambiguous datastore name '$datastoreName'; not evaluated."
+                continue
+            }
+            if (-not $DatastoreMap.ContainsKey($datastoreId) -or [string]$DatastoreMap[$datastoreId].Type -ne 'VMFS') {
+                continue
+            }
+
+            $key = "$($reference.Kind)|$($reference.File)"
+            if ($seen.ContainsKey($key)) {
+                continue
+            }
+            $seen[$key] = $true
+            [void]$cases.Add([pscustomobject]@{
+                VM            = $vmName
+                MoRef         = [string]$view.MoRef.Value
+                HomeDatastore = $homeName
+                Kind          = $reference.Kind
+                File          = $reference.File
+                Datastore     = $datastoreName
+            })
+        }
+    }
+
+    return @($cases | Sort-Object -Property VM, Kind, File)
+}
+
 function Get-NarvikVCenterData {
     $collectStart = Get-Date
     $collectionTimer = [System.Diagnostics.Stopwatch]::StartNew()
@@ -778,10 +894,17 @@ function Get-NarvikVCenterData {
         # Config = null (it was skipped as "no configuration data").
         $viewTimer = [System.Diagnostics.Stopwatch]::StartNew()
         $vmViews = @{}
-        foreach ($view in @(Get-View -ViewType VirtualMachine -Property 'Name', 'Config.Name', 'Config.ManagedBy', 'Config.Annotation', 'ResourcePool' -ErrorAction Stop)) {
+        # Runtime.PowerState, Config.Files, Config.Hardware.Device and LayoutEx.File feed the
+        # foreign datastore check (Get-NarvikForeignDatastoreCases); same batch call.
+        foreach ($view in @(Get-View -ViewType VirtualMachine -Property 'Name', 'Config.Name', 'Config.ManagedBy', 'Config.Annotation', 'Config.Files', 'Config.Hardware.Device', 'LayoutEx.File', 'Runtime.PowerState', 'ResourcePool' -ErrorAction Stop)) {
             $vmViews[[string]$view.MoRef.Value] = $view
         }
         Write-NarvikLog -Level DEBUG -Message "Get-View (VirtualMachine) returned $($vmViews.Count) view(s) in $($viewTimer.ElapsedMilliseconds) ms."
+
+        # Independent of the candidate loop below, so a VM skipped there (tag, placeholder,
+        # no configuration) is still checked.
+        $foreignDatastoreCases = @(Get-NarvikForeignDatastoreCases -Views @($vmViews.Values) -DatastoreIdByName $datastoreIdByName -DatastoreMap $datastoreMap)
+        Write-NarvikLog -Level DEBUG -Message "Foreign datastore check: $($foreignDatastoreCases.Count) case(s) on powered-on VM(s)."
 
         $vmCandidates = [System.Collections.Generic.List[object]]::new()
         $candidateTimer = [System.Diagnostics.Stopwatch]::StartNew()
@@ -1230,6 +1353,7 @@ function Get-NarvikVCenterData {
 
         return [pscustomobject]@{
             CollectedAt          = $collectStart
+            ForeignDatastoreCases = $foreignDatastoreCases
             VMs                  = $sortedVms
             Datastores           = @($datastores)
             DatastoreClusters    = @($datastoreClusters)

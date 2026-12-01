@@ -474,3 +474,109 @@ function Update-NarvikIndependentDiskControl {
         Save-NarvikIndependentDisks
     }
 }
+
+function Update-NarvikForeignDatastoreControl {
+    param(
+        [switch]$SendAlerts
+    )
+
+    if ($null -eq $script:VCache) {
+        return
+    }
+
+    # Current cases, keyed by VM, reference kind and file.
+    $current = @{}
+    foreach ($case in @($script:VCache.ForeignDatastoreCases)) {
+        $current["$($case.VM)|$($case.Kind)|$($case.File)"] = $case
+    }
+
+    $changed = $false
+    $kept = @()
+    foreach ($entry in @($script:ForeignDatastoreAlerts)) {
+        $key = "$($entry.vm)|$($entry.kind)|$($entry.file)"
+        if ($current.ContainsKey($key)) {
+            $kept += $entry
+        }
+        else {
+            $changed = $true
+            Write-NarvikLog -Level INFO -Message "Foreign datastore case resolved: VM '$($entry.vm)', $($entry.kind), '$($entry.file)'."
+        }
+    }
+    $script:ForeignDatastoreAlerts = @($kept)
+
+    if ($SendAlerts -and $current.Count -gt 0 -and -not (Test-NarvikMailEnabled)) {
+        Write-NarvikLog -Level DEBUG -Message 'SMTP server is not configured; foreign datastore alert skipped.'
+    }
+    if ($SendAlerts -and $current.Count -gt 0 -and (Test-NarvikMailEnabled)) {
+        $now = Get-Date
+        $entries = @{}
+        foreach ($entry in $script:ForeignDatastoreAlerts) {
+            $entries["$($entry.vm)|$($entry.kind)|$($entry.file)"] = $entry
+        }
+
+        # Send when a case is new, or when an open case was last emailed 24 hours ago or more.
+        $due = $false
+        $newKeys = @()
+        foreach ($key in $current.Keys) {
+            if (-not $entries.ContainsKey($key)) {
+                $due = $true
+                $newKeys += $key
+                continue
+            }
+            $lastSent = $entries[$key].last_sent
+            if ([string]::IsNullOrWhiteSpace([string]$lastSent) -or ($now - [datetime]$lastSent).TotalHours -ge 24) {
+                $due = $true
+            }
+        }
+
+        if ($due) {
+            $cases = @($current.Values | Sort-Object -Property VM, Kind, File)
+            foreach ($key in $newKeys) {
+                $case = $current[$key]
+                Write-NarvikLog -Level WARNING -Message "Powered-on VM '$($case.VM)' references VMFS datastore '$($case.Datastore)' through $($case.Kind): '$($case.File)' (home datastore '$($case.HomeDatastore)')."
+            }
+
+            $body = New-Object System.Text.StringBuilder
+            [void]$body.AppendLine('Narvik found powered-on VMs that reference a VMFS datastore other than the one holding their .vmx file.')
+            [void]$body.AppendLine('A VM that depends on more than one datastore cannot be powered on after a storage snapshot restore without manual changes.')
+            [void]$body.AppendLine('')
+            [void]$body.AppendLine("Open cases: $($cases.Count)")
+            foreach ($case in $cases) {
+                [void]$body.AppendLine('')
+                [void]$body.AppendLine("VM: '$($case.VM)'")
+                [void]$body.AppendLine("Home datastore (.vmx): '$($case.HomeDatastore)'")
+                [void]$body.AppendLine("Reference: $($case.Kind)")
+                [void]$body.AppendLine("File: '$($case.File)'")
+                [void]$body.AppendLine("VMFS datastore: '$($case.Datastore)'")
+            }
+
+            $sent = Send-NarvikMail -Subject '[Narvik] Powered-on VM depends on more than one VMFS datastore' -Body $body.ToString()
+            if ($sent) {
+                $stamp = $now.ToString('o')
+                foreach ($key in $current.Keys) {
+                    if ($entries.ContainsKey($key)) {
+                        $entries[$key].last_sent = $stamp
+                    }
+                    else {
+                        $case = $current[$key]
+                        $script:ForeignDatastoreAlerts += [pscustomobject]@{
+                            vm         = [string]$case.VM
+                            kind       = [string]$case.Kind
+                            file       = [string]$case.File
+                            first_seen = $stamp
+                            last_sent  = $stamp
+                        }
+                    }
+                }
+                $changed = $true
+            }
+            else {
+                Write-NarvikLog -Level ERROR -Message 'Foreign datastore alert could not be sent; it will be retried on the next inventory collection.'
+            }
+        }
+    }
+
+    if ($changed) {
+        Save-NarvikForeignDatastoreAlerts
+    }
+}

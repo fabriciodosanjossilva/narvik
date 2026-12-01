@@ -332,6 +332,7 @@ function Initialize-Narvik {
     Load-NarvikState
     Load-NarvikLastFull
     Load-NarvikIndependentDisks
+    Load-NarvikForeignDatastoreAlerts
 
     try {
         New-Item -ItemType Directory -Force -Path $script:MonitoringDir -ErrorAction Stop | Out-Null

@@ -73,6 +73,8 @@ $script:VolumeBaseline = $null
 # Last content written to monitoring/vm/<name>/volume.txt, by folder name.
 $script:VolumeVmFileContent = @{}
 $script:IndependentDisks = @()
+# Open foreign datastore cases already emailed (control/foreign_datastore.json): key, first_seen, last_sent.
+$script:ForeignDatastoreAlerts = @()
 $script:DuplicateGuid = @{}
 # Maximum simultaneous backups on one ESXi host when the one-per-host rule is
 # relaxed as a fallback (see Test-NarvikVmAllocable). Counts the running ones.

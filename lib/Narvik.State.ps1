@@ -269,3 +269,67 @@ function Save-NarvikIndependentDisks {
 
     Write-NarvikAtomicText -Path (Join-Path $script:ControlDir 'independent.json') -Content $json
 }
+
+function Load-NarvikForeignDatastoreAlerts {
+    $script:ForeignDatastoreAlerts = @()
+    $path = Join-Path $script:ControlDir 'foreign_datastore.json'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        return
+    }
+
+    try {
+        $raw = Get-Content -LiteralPath $path -Raw -ErrorAction Stop
+        $object = $raw | ConvertFrom-Json -ErrorAction Stop
+        foreach ($item in @($object)) {
+            if ($null -eq $item) { continue }
+            $vmName = [string]$item.vm
+            $kind = [string]$item.kind
+            $file = [string]$item.file
+            if ([string]::IsNullOrWhiteSpace($vmName) -or [string]::IsNullOrWhiteSpace($kind) -or [string]::IsNullOrWhiteSpace($file)) {
+                continue
+            }
+            $firstSeen = $null
+            if ($null -ne $item.first_seen) {
+                $firstSeen = [string]$item.first_seen
+            }
+            $lastSent = $null
+            if ($null -ne $item.last_sent) {
+                $lastSent = [string]$item.last_sent
+            }
+            $script:ForeignDatastoreAlerts += [pscustomobject]@{
+                vm         = $vmName
+                kind       = $kind
+                file       = $file
+                first_seen = $firstSeen
+                last_sent  = $lastSent
+            }
+        }
+    }
+    catch {
+        Write-NarvikLog -Level WARNING -Message "Foreign datastore control file '$path' is invalid: $($_.Exception.Message)"
+        Move-NarvikCorruptFile -Path $path
+        $script:ForeignDatastoreAlerts = @()
+    }
+}
+
+function Save-NarvikForeignDatastoreAlerts {
+    $items = @()
+    foreach ($item in $script:ForeignDatastoreAlerts) {
+        $items += [pscustomobject]@{
+            vm         = $item.vm
+            kind       = $item.kind
+            file       = $item.file
+            first_seen = $item.first_seen
+            last_sent  = $item.last_sent
+        }
+    }
+
+    if ($items.Count -eq 0) {
+        $json = '[]'
+    }
+    else {
+        $json = ConvertTo-Json -InputObject @($items) -Depth 5
+    }
+
+    Write-NarvikAtomicText -Path (Join-Path $script:ControlDir 'foreign_datastore.json') -Content $json
+}

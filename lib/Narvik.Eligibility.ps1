@@ -549,6 +549,7 @@ function Update-NarvikEligibility {
         Send-NarvikDiskSizeAlerts
         Send-NarvikPriorityClusterAlerts
         Update-NarvikIndependentDiskControl -SendAlerts
+        Update-NarvikForeignDatastoreControl -SendAlerts
     }
 }
 
