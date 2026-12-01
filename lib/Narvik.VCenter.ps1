@@ -202,6 +202,33 @@ function Test-NarvikSiteRecoveryPlaceholder {
     return $false
 }
 
+# Logs the objects carrying the snapshot opt-out tag, grouped by entity type.
+# Names are listed in chunks so a large tag population does not produce one huge log line.
+function Write-NarvikTaggedObjectReport {
+    param(
+        [string]$TagName,
+        [hashtable]$NamesByType = @{}
+    )
+
+    $total = 0
+    foreach ($label in @($NamesByType.Keys)) {
+        $total += @($NamesByType[$label]).Count
+    }
+    Write-NarvikLog -Level INFO -Message "Objects tagged with '$TagName': $total in total."
+
+    $chunkSize = 50
+    foreach ($label in @('VM', 'Datastore', 'Datastore cluster', 'Folder', 'Host', 'Resource pool', 'Cluster')) {
+        if (-not $NamesByType.ContainsKey($label)) {
+            continue
+        }
+        $names = @($NamesByType[$label] | Sort-Object)
+        for ($offset = 0; $offset -lt $names.Count; $offset += $chunkSize) {
+            $chunk = @($names | Select-Object -Skip $offset -First $chunkSize)
+            Write-NarvikLog -Level INFO -Message "Tagged $label ($($names.Count)): $($chunk -join ', ')"
+        }
+    }
+}
+
 function Get-NarvikTaggedMoRefs {
     param(
         [object[]]$Vms = @(),
@@ -211,7 +238,10 @@ function Get-NarvikTaggedMoRefs {
         [object[]]$Hosts = @(),
         [object[]]$ResourcePools = @(),
         [object[]]$Clusters = @(),
-        [object[]]$TagViews = @()
+        [object[]]$TagViews = @(),
+        # Optional. Filled by reference with entity type label -> tagged object names,
+        # for the tagged-object report. The caller owns the hashtable.
+        [hashtable]$NamesByType = $null
     )
 
     $taggedMoRefs = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -256,6 +286,12 @@ function Get-NarvikTaggedMoRefs {
             $morefValue = Get-NarvikMoRefValue -Object $assignment.Entity
             if (-not [string]::IsNullOrWhiteSpace($morefValue)) {
                 [void]$taggedMoRefs.Add($morefValue)
+                if ($null -ne $NamesByType) {
+                    if (-not $NamesByType.ContainsKey($typeSet.Label)) {
+                        $NamesByType[$typeSet.Label] = [System.Collections.Generic.List[string]]::new()
+                    }
+                    $NamesByType[$typeSet.Label].Add([string]$assignment.Entity.Name)
+                }
             }
         }
     }
@@ -436,8 +472,9 @@ function Get-NarvikVCenterData {
                 throw [System.Exception]::new($message)
             }
 
+            $taggedNamesByType = @{}
             try {
-                $taggedMoRefs = Get-NarvikTaggedMoRefs -Vms (@($vmObjects) + @($templateObjects)) -Datastores $vmfsDatastores -DatastoreClusters $datastoreClusterObjects -Folders $folderObjects -Hosts $hostObjects -ResourcePools $resourcePoolObjects -Clusters $clusterObjects -TagViews $tagViews
+                $taggedMoRefs = Get-NarvikTaggedMoRefs -Vms (@($vmObjects) + @($templateObjects)) -Datastores $vmfsDatastores -DatastoreClusters $datastoreClusterObjects -Folders $folderObjects -Hosts $hostObjects -ResourcePools $resourcePoolObjects -Clusters $clusterObjects -TagViews $tagViews -NamesByType $taggedNamesByType
                 Write-NarvikLog -Level DEBUG -Message "Tag assignment lookup finished in $($stepTimer.ElapsedMilliseconds) ms."
                 $stepTimer.Restart()
             }
@@ -450,6 +487,7 @@ function Get-NarvikVCenterData {
 
             $script:LastTagRuleErrorLogged = [datetime]::MinValue
             Write-NarvikLog -Level DEBUG -Message "Collected tag data for $($taggedMoRefs.Count) tagged object(s) of tag '$tagRuleName'."
+            Write-NarvikTaggedObjectReport -TagName $tagRuleName -NamesByType $taggedNamesByType
         }
 
         $tagReadMs = $collectionTimer.ElapsedMilliseconds
