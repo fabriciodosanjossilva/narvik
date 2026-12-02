@@ -522,11 +522,48 @@ function Remove-NarvikStaleVmFolders {
     }
 }
 
+function Get-NarvikEffectiveLastBackup {
+    # Last backup time and transmitted volume of an eligible VM. A backup that finished
+    # after the inventory snapshot was taken is read from $script:RecentCompletions and
+    # $script:RecentVolumes instead of the snapshot object.
+    param(
+        [Parameter(Mandatory = $true)]
+        $Vm
+    )
+
+    $name = [string]$Vm.Name
+    $lastBackup = $Vm.LastBackup
+    $volume = [long]$Vm.Volume
+    if ($script:RecentCompletions.ContainsKey($name) -and ($null -eq $lastBackup -or $script:RecentCompletions[$name] -gt $lastBackup)) {
+        $lastBackup = $script:RecentCompletions[$name]
+        $volume = [long]$script:RecentVolumes[$name]
+    }
+
+    return [pscustomobject]@{
+        LastBackup = $lastBackup
+        Volume     = $volume
+    }
+}
+
+function Format-NarvikVolume {
+    param(
+        [Parameter(Mandatory = $true)]
+        [long]$Bytes
+    )
+
+    if ($Bytes -ge 1TB) {
+        return ('{0:N2} TB' -f ($Bytes / 1TB))
+    }
+    if ($Bytes -ge 1GB) {
+        return ('{0:N2} GB' -f ($Bytes / 1GB))
+    }
+    return ('{0:N2} MB' -f ($Bytes / 1MB))
+}
+
 function Write-NarvikVolumeFile {
     # monitoring/volume.txt: bytes transmitted by the eligible VMs whose last backup is at
-    # or after the incremental baseline. A backup that finished after the inventory
-    # snapshot was taken is read from $script:RecentCompletions and $script:RecentVolumes.
-    # Nothing is written while no vCenter inventory has been collected.
+    # or after the incremental baseline. Nothing is written while no vCenter inventory has
+    # been collected.
     if ($null -eq $script:VCache) {
         return
     }
@@ -538,12 +575,9 @@ function Write-NarvikVolumeFile {
     $eligibleFolders = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($vm in @($script:EligibleVMs)) {
         $name = [string]$vm.Name
-        $lastBackup = $vm.LastBackup
-        $volume = [long]$vm.Volume
-        if ($script:RecentCompletions.ContainsKey($name) -and ($null -eq $lastBackup -or $script:RecentCompletions[$name] -gt $lastBackup)) {
-            $lastBackup = $script:RecentCompletions[$name]
-            $volume = [long]$script:RecentVolumes[$name]
-        }
+        $effective = Get-NarvikEffectiveLastBackup -Vm $vm
+        $lastBackup = $effective.LastBackup
+        $volume = $effective.Volume
 
         # monitoring/vm/<name>/volume.txt: the volume of the VM's last backup, whatever the baseline.
         $folderName = ConvertTo-NarvikFileName -Name $name
@@ -925,9 +959,65 @@ function Invoke-NarvikIdleMaintenance {
 
     Write-NarvikLog -Level INFO -Message 'No backup action was taken during idle maintenance.'
 
+    Send-NarvikIdleReport -Now $now
+
     $script:State.last_idle = $now
     Save-NarvikState
     Rotate-NarvikLog
+}
+
+function Send-NarvikIdleReport {
+    # Idle maintenance report email: a summary section and a listing section with the
+    # eligible, pending and in-backoff VMs (sorted by name, with their size). Sending is
+    # skipped by Send-NarvikMail when no SMTP server is configured.
+    param(
+        [Parameter(Mandatory = $true)]
+        [datetime]$Now
+    )
+
+    $baseline = Get-NarvikBaseline -Now $Now
+    $eligible = @($script:EligibleVMs)
+    $nonEligible = @($script:NonEligibleVMs)
+    $pending = @(Get-NarvikPendingVMs -Now $Now)
+    $backoff = @($eligible | Where-Object { Test-NarvikBackoffActive -VmName ([string]$_.Name) -Now $Now })
+
+    [long]$baselineVolume = 0
+    [long]$lastBackupVolume = 0
+    foreach ($vm in $eligible) {
+        $effective = Get-NarvikEffectiveLastBackup -Vm $vm
+        $lastBackupVolume += $effective.Volume
+        if ($null -ne $effective.LastBackup -and $effective.LastBackup -ge $baseline) {
+            $baselineVolume += $effective.Volume
+        }
+    }
+
+    $lines = New-Object 'System.Collections.Generic.List[string]'
+    [void]$lines.Add('Summary')
+    [void]$lines.Add("Eligible VMs: $($eligible.Count)")
+    [void]$lines.Add("Non-eligible VMs: $($nonEligible.Count)")
+    [void]$lines.Add("Pending VMs: $($pending.Count)")
+    [void]$lines.Add("VMs in backoff: $($backoff.Count)")
+    [void]$lines.Add("Volume transmitted since baseline ($($baseline.ToString('yyyy-MM-dd HH:mm:ss'))): $(Format-NarvikVolume -Bytes $baselineVolume)")
+    [void]$lines.Add("Volume of the last backup of all eligible VMs: $(Format-NarvikVolume -Bytes $lastBackupVolume)")
+
+    $sections = @(
+        @{ Title = 'Eligible VMs'; Items = $eligible },
+        @{ Title = 'Pending VMs'; Items = $pending },
+        @{ Title = 'VMs in backoff'; Items = $backoff }
+    )
+    foreach ($section in $sections) {
+        [void]$lines.Add('')
+        [void]$lines.Add("$($section.Title) ($(@($section.Items).Count)), by name:")
+        foreach ($vm in @($section.Items | Sort-Object -Property Name)) {
+            [void]$lines.Add("  $($vm.Name), $(([double]$vm.TotalSizeGB).ToString('N2')) GB")
+        }
+    }
+
+    $subject = "Narvik idle maintenance report: $($eligible.Count) eligible, $($pending.Count) pending, $($backoff.Count) in backoff"
+    $sent = Send-NarvikMail -Subject $subject -Body ($lines -join "`r`n")
+    if ($sent) {
+        Write-NarvikLog -Level INFO -Message 'Idle maintenance report email sent.'
+    }
 }
 
 function Stop-NarvikActiveJobs {

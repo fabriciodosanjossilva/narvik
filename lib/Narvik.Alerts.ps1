@@ -427,6 +427,8 @@ function Update-NarvikIndependentDiskControl {
             }
         }
 
+        # Collect every newly found independent disk of this inventory pass, then send them in one message.
+        $newCases = [System.Collections.Generic.List[object]]::new()
         foreach ($key in $eligibleKeys.Keys) {
             if ($existingKeys.ContainsKey($key)) {
                 continue
@@ -440,32 +442,45 @@ function Update-NarvikIndependentDiskControl {
             $vm = $item.VM
             $disk = $item.Disk
             Write-NarvikLog -Level WARNING -Message "Independent disk detected on VM '$($vm.Name)': '$($disk.Label)', $($disk.SizeGB) GB, datastore '$($disk.Datastore)'."
+            [void]$newCases.Add($item)
+        }
+
+        if ($newCases.Count -gt 0) {
+            $vmGroups = @($newCases | Group-Object -Property { [string]$_.VM.Name })
 
             $body = New-Object System.Text.StringBuilder
-            [void]$body.AppendLine('Narvik detected an independent disk on an eligible VM.')
+            [void]$body.AppendLine('Narvik detected independent disks on eligible VMs.')
             [void]$body.AppendLine('Independent disks may not be handled correctly by snapshot backups.')
             [void]$body.AppendLine('')
-            [void]$body.AppendLine("VM: '$($vm.Name)'")
-            [void]$body.AppendLine("Folder: '$($vm.FolderPath)'")
-            [void]$body.AppendLine("Host: '$($vm.HostName)'")
-            [void]$body.AppendLine("Disk: '$($disk.Label)'")
-            [void]$body.AppendLine("Type: '$($disk.Type)'")
-            [void]$body.AppendLine("Size: $($disk.SizeGB) GB")
-            [void]$body.AppendLine("Datastore: '$($disk.Datastore)'")
-            [void]$body.AppendLine("Datastore cluster: '$($disk.DatastoreCluster)'")
 
-            $sent = Send-NarvikMail -Subject "[Narvik] Independent disk detected on VM '$($vm.Name)'" -Body $body.ToString() -ExtraRecipients @($script:Config.mail_to_additional_on_independent_disk)
-            if ($sent) {
-                $script:IndependentDisks += [pscustomobject]@{
-                    vm         = [string]$vm.Name
-                    disk       = [string]$disk.Label
-                    first_seen = $now.ToString('o')
+            foreach ($group in $vmGroups) {
+                $vm = $group.Group[0].VM
+                [void]$body.AppendLine("VM: '$($vm.Name)'")
+                [void]$body.AppendLine("Folder: '$($vm.FolderPath)'")
+                [void]$body.AppendLine("Host: '$($vm.HostName)'")
+                foreach ($item in $group.Group) {
+                    $disk = $item.Disk
+                    [void]$body.AppendLine("  - Disk: '$($disk.Label)' | Type: '$($disk.Type)' | Size: $($disk.SizeGB) GB | Datastore: '$($disk.Datastore)' | Datastore cluster: '$($disk.DatastoreCluster)'")
                 }
-                $existingKeys[$key] = $true
+                [void]$body.AppendLine('')
+            }
+
+            $subject = "[Narvik] Independent disks detected on $($vmGroups.Count) VM(s)"
+            $sent = Send-NarvikMail -Subject $subject -Body $body.ToString() -ExtraRecipients @($script:Config.mail_to_additional_on_independent_disk)
+            if ($sent) {
+                foreach ($item in $newCases) {
+                    $script:IndependentDisks += [pscustomobject]@{
+                        vm         = [string]$item.VM.Name
+                        disk       = [string]$item.Disk.Label
+                        first_seen = $now.ToString('o')
+                    }
+                    $existingKeys["$($item.VM.Name)|$($item.Disk.Label)"] = $true
+                }
                 $changed = $true
+                Write-NarvikLog -Level INFO -Message "Independent disk alert sent for $($newCases.Count) disk(s) on $($vmGroups.Count) VM(s)."
             }
             else {
-                Write-NarvikLog -Level ERROR -Message "Independent disk alert for VM '$($vm.Name)' could not be sent; it will be retried on the next inventory collection."
+                Write-NarvikLog -Level ERROR -Message 'Independent disk alert could not be sent; it will be retried on the next inventory collection.'
             }
         }
     }

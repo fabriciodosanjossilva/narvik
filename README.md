@@ -49,7 +49,8 @@ Other handling:
 
 - **Independent disks** do not exclude a VM. The VM is backed up and an alert is sent to
   `mail_to` and to the optional `mail_to_additional_on_independent_disk` addresses, because
-  snapshots may not capture those disks consistently.
+  snapshots may not capture those disks consistently. Each inventory collection sends one
+  message that lists all newly found independent disks.
 - **ISO images** attached to CD/DVD drives are ignored.
 - **VMware Live Site Recovery placeholder VMs** are skipped without an alert.
 - **Tag exclusion is checked first.** A VM excluded by tag is not reported for any other rule.
@@ -113,8 +114,9 @@ emailed again for 24 hours.
   VMs whose datastore cluster has no entry in `datastore_cluster_to_management_class`.
 - **Disk size.** Emailed for disks whose size is not a multiple of 1 MiB, with the corrected
   size and the `Set-HardDisk -capacityKB` command.
-- **Independent disks.** Emailed for independent disks on an eligible VM, sent to `mail_to`
-  and to `mail_to_additional_on_independent_disk`.
+- **Independent disks.** Emailed for independent disks on eligible VMs, sent to `mail_to`
+  and to `mail_to_additional_on_independent_disk`. One message lists all newly found
+  independent disks from the same inventory collection.
 - **Powered-on VMs with more than one VMFS datastore.** Emailed for each powered-on VM that
   references a VMFS datastore other than the one holding its `.vmx` file. The references
   checked are virtual disks (including the RDM mapping file), CD/DVD ISO images, floppy
@@ -135,6 +137,12 @@ emailed again for 24 hours.
   eligible VM also has `monitoring/vm/<name>/volume.txt`.
 - **Logs.** One log per VM backup under `log/vm/`, and a daily-rotated main log under `log/narvik/`.
   Set `debug` to `true` for verbose logs.
+- **Idle maintenance report.** When no backup is running or started in a cycle, Narvik writes
+  the eligible and non-eligible VM lists to the log and emails a report, at most once every
+  20 hours. The report has a summary (counts of eligible, non-eligible, pending and in-backoff
+  VMs; transmitted volume since the incremental baseline; volume of the last backup of all
+  eligible VMs) and listings sorted by name, with each VM's size, for the eligible, pending and
+  in-backoff VMs. It is sent to `mail_to` when an SMTP server is configured.
 
 ### Operation
 
