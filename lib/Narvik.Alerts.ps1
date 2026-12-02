@@ -418,11 +418,13 @@ function Update-NarvikIndependentDiskControl {
 
     if ($SendAlerts -and (Test-NarvikMailEnabled)) {
         $now = Get-Date
+        # Key -> declaration position of the disk within its VM (order as listed by vCenter).
         $eligibleKeys = @{}
         foreach ($vm in @($script:EligibleVMs)) {
-            foreach ($disk in @($vm.Disks)) {
-                if ($disk.Independent) {
-                    $eligibleKeys["$($vm.Name)|$($disk.Label)"] = $true
+            $diskList = @($vm.Disks)
+            for ($i = 0; $i -lt $diskList.Count; $i++) {
+                if ($diskList[$i].Independent) {
+                    $eligibleKeys["$($vm.Name)|$($diskList[$i].Label)"] = $i
                 }
             }
         }
@@ -442,11 +444,17 @@ function Update-NarvikIndependentDiskControl {
             $vm = $item.VM
             $disk = $item.Disk
             Write-NarvikLog -Level WARNING -Message "Independent disk detected on VM '$($vm.Name)': '$($disk.Label)', $($disk.SizeGB) GB, datastore '$($disk.Datastore)'."
-            [void]$newCases.Add($item)
+            [void]$newCases.Add([pscustomobject]@{
+                VM       = $vm
+                Disk     = $disk
+                Position = [int]$eligibleKeys[$key]
+            })
         }
 
         if ($newCases.Count -gt 0) {
-            $vmGroups = @($newCases | Group-Object -Property { [string]$_.VM.Name })
+            # E-mail order: VM name, then disk declaration order within the VM.
+            $sortedCases = @($newCases | Sort-Object -Property @{ Expression = { [string]$_.VM.Name } }, @{ Expression = { $_.Position } })
+            $vmGroups = @($sortedCases | Group-Object -Property { [string]$_.VM.Name })
 
             $body = New-Object System.Text.StringBuilder
             [void]$body.AppendLine('Narvik detected independent disks on eligible VMs.')
