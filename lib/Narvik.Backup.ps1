@@ -873,7 +873,10 @@ function Write-NarvikStats {
     foreach ($vm in @($waiting | Sort-Object -Property Name)) {
         Write-NarvikLog -Level INFO -Message "Pending VM: $($vm.Name), $([math]::Round([double]$vm.TotalSizeGB, 2)) GB"
     }
-    Write-NarvikLog -Level INFO -Message "Pending waiting: $($waiting.Count) VM(s), $([math]::Round($waitingSize, 2)) GB."
+    Write-NarvikLog -Level INFO -Message "Pending waiting: $($waiting.Count) VMs, $([math]::Round($waitingSize, 2)) GB."
+
+    $inBackoff = @($waiting | Where-Object { Test-NarvikBackoffActive -VmName ([string]$_.Name) -Now $now })
+    Write-NarvikLog -Level INFO -Message "Pending in backoff: $($inBackoff.Count) VMs."
 
     foreach ($job in @($activeIncremental | Sort-Object -Property StartTime)) {
         $elapsedMinutes = [math]::Round(($now - $job.StartTime).TotalMinutes, 1)
