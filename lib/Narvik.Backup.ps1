@@ -316,7 +316,7 @@ function Start-NarvikBackupJob {
     New-Item -ItemType Directory -Force -Path $dateDirectory | Out-Null
 
     $safeName = ConvertTo-NarvikFileName -Name $vm.Name
-    $logPath = Join-Path $dateDirectory ($now.ToString('HH_mm_ss') + '_' + $safeName + '.txt')
+    $logPath = Join-Path $dateDirectory ($safeName + '_' + $now.ToString('yyyy_MM_dd_HH_mm_ss') + '.txt')
     $logPath = Get-NarvikUniquePath -Path $logPath
     $errorPath = [System.IO.Path]::ChangeExtension($logPath, '.stderr.txt')
 
