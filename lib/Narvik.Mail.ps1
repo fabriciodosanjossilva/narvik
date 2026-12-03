@@ -14,10 +14,7 @@ function Send-NarvikMail {
         [Parameter(Mandatory = $true)]
         [string]$Body,
 
-        [string[]]$Attachments = @(),
-
-        # Recipients added to the global mail_to list for this message only.
-        [string[]]$ExtraRecipients = @()
+        [string[]]$Attachments = @()
     )
 
     if (-not (Test-NarvikMailEnabled)) {
@@ -25,18 +22,12 @@ function Send-NarvikMail {
         return $false
     }
 
-    # One message to the union of mail_to and the extra recipients, without duplicates.
-    $seenRecipients = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
-    $recipients = @($script:Config.mail_to + $ExtraRecipients |
-        ForEach-Object { ([string]$_).Trim() } |
-        Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and $seenRecipients.Add($_) })
-
     try {
         $parameters = @{
             SmtpServer = $script:Config.smtp_server
             Port       = $script:Config.smtp_port
             From       = $script:Config.mail_from
-            To         = $recipients
+            To         = $script:Config.mail_to
             Subject    = $Subject
             Body       = $Body
             Encoding   = [System.Text.Encoding]::UTF8

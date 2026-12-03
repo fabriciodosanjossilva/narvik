@@ -474,7 +474,7 @@ function Update-NarvikIndependentDiskControl {
             }
 
             $subject = "[Narvik] Independent disks detected on $($vmGroups.Count) VM(s)"
-            $sent = Send-NarvikMail -Subject $subject -Body $body.ToString() -ExtraRecipients @($script:Config.mail_to_additional_on_independent_disk)
+            $sent = Send-NarvikMail -Subject $subject -Body $body.ToString()
             if ($sent) {
                 foreach ($item in $newCases) {
                     $script:IndependentDisks += [pscustomobject]@{

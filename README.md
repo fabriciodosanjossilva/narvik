@@ -48,8 +48,7 @@ reported by email.
 Other handling:
 
 - **Independent disks** do not exclude a VM. The VM is backed up and an alert is sent to
-  `mail_to` and to the optional `mail_to_additional_on_independent_disk` addresses, because
-  snapshots may not capture those disks consistently. Each inventory collection sends one
+  `mail_to`, because snapshots may not capture those disks consistently. Each inventory collection sends one
   message that lists all newly found independent disks.
 - **ISO images** attached to CD/DVD drives are ignored.
 - **VMware Live Site Recovery placeholder VMs** are skipped without an alert.
@@ -114,9 +113,8 @@ emailed again for 24 hours.
   VMs whose datastore cluster has no entry in `datastore_cluster_to_management_class`.
 - **Disk size.** Emailed for disks whose size is not a multiple of 1 MiB, with the corrected
   size and the `Set-HardDisk -capacityKB` command.
-- **Independent disks.** Emailed for independent disks on eligible VMs, sent to `mail_to`
-  and to `mail_to_additional_on_independent_disk`. One message lists all newly found
-  independent disks from the same inventory collection.
+- **Independent disks.** Emailed for independent disks on eligible VMs, sent to `mail_to`.
+  One message lists all newly found independent disks from the same inventory collection.
 - **Powered-on VMs with more than one VMFS datastore.** Emailed for each powered-on VM that
   references a VMFS datastore other than the one holding its `.vmx` file. The references
   checked are virtual disks (including the RDM mapping file), CD/DVD ISO images, floppy

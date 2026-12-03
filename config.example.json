@@ -36,9 +36,6 @@
   "mail_to": [
     "backup-admins@example.local"
   ],
-  "mail_to_additional_on_independent_disk": [
-    "storage-team@example.local"
-  ],
   "max_backup_threads": 2,
   "incremental_baseline_time": "20:00",
   "full_backup_unrestricted_days": [
