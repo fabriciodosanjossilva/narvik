@@ -141,8 +141,11 @@ emailed again for 24 hours.
   the eligible and non-eligible VM lists to the log and emails a report, at most once every
   20 hours. The report has a summary (counts of eligible, non-eligible, pending and in-backoff
   VMs; transmitted volume since the incremental baseline; volume of the last backup of all
-  eligible VMs) and listings sorted by name, with each VM's size, for the eligible, pending and
-  in-backoff VMs. It is sent to `mail_to` when an SMTP server is configured.
+  eligible VMs; number and percentage of eligible VMs whose last full backup is within
+  `full_backup_max_age_days`) and listings sorted by name, with each VM's size, for the eligible,
+  pending and in-backoff VMs. The listings end with the eligible VMs sorted by the size of their
+  last backup, largest first, shown as size in GB and then name. It is sent to `mail_to` when an
+  SMTP server is configured.
 
 ### Operation
 

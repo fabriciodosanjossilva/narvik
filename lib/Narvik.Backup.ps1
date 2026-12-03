@@ -983,11 +983,26 @@ function Send-NarvikIdleReport {
 
     [long]$baselineVolume = 0
     [long]$lastBackupVolume = 0
+    $volumes = @{}
     foreach ($vm in $eligible) {
         $effective = Get-NarvikEffectiveLastBackup -Vm $vm
+        $volumes[[string]$vm.Name] = $effective.Volume
         $lastBackupVolume += $effective.Volume
         if ($null -ne $effective.LastBackup -and $effective.LastBackup -ge $baseline) {
             $baselineVolume += $effective.Volume
+        }
+    }
+
+    # Eligible VMs whose recorded full backup is within full_backup_max_age_days (same test as
+    # Get-NarvikFullCandidates: a full backup older than the threshold is not counted).
+    $maxAgeDays = $script:Config.full_backup_max_age_days
+    $withinFull = 0
+    if ($null -ne $maxAgeDays) {
+        $fullThreshold = $Now.AddDays(-[int]$maxAgeDays)
+        foreach ($vm in $eligible) {
+            if ($script:LastFull.ContainsKey($vm.Name) -and $script:LastFull[$vm.Name] -ge $fullThreshold) {
+                $withinFull++
+            }
         }
     }
 
@@ -999,6 +1014,16 @@ function Send-NarvikIdleReport {
     [void]$lines.Add("VMs in backoff: $($backoff.Count)")
     [void]$lines.Add("Volume transmitted since baseline ($($baseline.ToString('yyyy-MM-dd HH:mm:ss'))): $(Format-NarvikVolume -Bytes $baselineVolume)")
     [void]$lines.Add("Volume of the last backup of all eligible VMs: $(Format-NarvikVolume -Bytes $lastBackupVolume)")
+    if ($null -eq $maxAgeDays) {
+        [void]$lines.Add('Eligible VMs with a full backup within full_backup_max_age_days: n/a (not configured)')
+    }
+    else {
+        $withinFullPercentText = 'n/a'
+        if ($eligible.Count -gt 0) {
+            $withinFullPercentText = ('{0:N2}%' -f ($withinFull * 100.0 / $eligible.Count))
+        }
+        [void]$lines.Add("Eligible VMs with a full backup within full_backup_max_age_days ($maxAgeDays days): $withinFull ($withinFullPercentText)")
+    }
 
     $sections = @(
         @{ Title = 'Eligible VMs'; Items = $eligible },
@@ -1011,6 +1036,12 @@ function Send-NarvikIdleReport {
         foreach ($vm in @($section.Items | Sort-Object -Property Name)) {
             [void]$lines.Add("  $($vm.Name), $(([double]$vm.TotalSizeGB).ToString('N2')) GB")
         }
+    }
+
+    [void]$lines.Add('')
+    [void]$lines.Add("Eligible VMs by size of last backup, largest first ($($eligible.Count)):")
+    foreach ($vm in @($eligible | Sort-Object -Property @{ Expression = { [long]$volumes[[string]$_.Name] }; Descending = $true }, Name)) {
+        [void]$lines.Add("  $(([double]$volumes[[string]$vm.Name] / 1GB).ToString('N2')) GB, $($vm.Name)")
     }
 
     $subject = "Narvik idle maintenance report: $($eligible.Count) eligible, $($pending.Count) pending, $($backoff.Count) in backoff"
