@@ -120,8 +120,8 @@ emailed again for 24 hours.
   checked are virtual disks (including the RDM mapping file), CD/DVD ISO images, floppy
   images, and VM files such as swap, snapshot, suspend, log and NVRAM files. Datastores of
   other types are not checked. The check covers every powered-on VM, whether or not it is
-  eligible for backup. The email lists all open cases to `mail_to`. While a case stays open,
-  the email is sent again after 24 hours.
+  eligible for backup. The email lists all open cases to `multiple_datastore_mail_to`. If that list is
+  empty, the email is not sent. While a case stays open, the email is sent again after 24 hours.
 - **Critical dsmc errors.** `ANS1030E`, `ANS1706E`, `ANS4169E` and `ANS4200E` are emailed with
   the timestamp and the VM being backed up.
 - **Fatal errors.** Emailed with the exit code and the full log attached.

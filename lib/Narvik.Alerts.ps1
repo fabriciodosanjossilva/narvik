@@ -531,7 +531,13 @@ function Update-NarvikForeignDatastoreControl {
     if ($SendAlerts -and $current.Count -gt 0 -and -not (Test-NarvikMailEnabled)) {
         Write-NarvikLog -Level DEBUG -Message 'SMTP server is not configured; foreign datastore alert skipped.'
     }
-    if ($SendAlerts -and $current.Count -gt 0 -and (Test-NarvikMailEnabled)) {
+    # Recipients are multiple_datastore_mail_to, not mail_to. Without recipients the case
+    # is not recorded as sent, so the alert goes out once the list is filled in.
+    $recipients = @($script:Config.multiple_datastore_mail_to)
+    if ($SendAlerts -and $current.Count -gt 0 -and (Test-NarvikMailEnabled) -and $recipients.Count -eq 0) {
+        Write-NarvikLog -Level WARNING -Message 'Powered-on VM multiple datastore alert not sent: multiple_datastore_mail_to is empty.'
+    }
+    if ($SendAlerts -and $current.Count -gt 0 -and (Test-NarvikMailEnabled) -and $recipients.Count -gt 0) {
         $now = Get-Date
         $entries = @{}
         foreach ($entry in $script:ForeignDatastoreAlerts) {
@@ -578,7 +584,7 @@ function Update-NarvikForeignDatastoreControl {
                 [void]$body.AppendLine("VMFS datastore: '$($case.Datastore)'")
             }
 
-            $sent = Send-NarvikMail -Subject '[Narvik] Powered-on VM depends on more than one VMFS datastore' -Body $body.ToString()
+            $sent = Send-NarvikMail -Subject '[Narvik] Powered-on VM depends on more than one VMFS datastore' -Body $body.ToString() -To $recipients
             if ($sent) {
                 $stamp = $now.ToString('o')
                 foreach ($key in $current.Keys) {

@@ -14,7 +14,10 @@ function Send-NarvikMail {
         [Parameter(Mandatory = $true)]
         [string]$Body,
 
-        [string[]]$Attachments = @()
+        [string[]]$Attachments = @(),
+
+        # Recipients for this message. When omitted, mail_to is used.
+        [string[]]$To = $null
     )
 
     if (-not (Test-NarvikMailEnabled)) {
@@ -27,7 +30,7 @@ function Send-NarvikMail {
             SmtpServer = $script:Config.smtp_server
             Port       = $script:Config.smtp_port
             From       = $script:Config.mail_from
-            To         = $script:Config.mail_to
+            To         = $(if ($null -ne $To) { $To } else { $script:Config.mail_to })
             Subject    = $Subject
             Body       = $Body
             Encoding   = [System.Text.Encoding]::UTF8

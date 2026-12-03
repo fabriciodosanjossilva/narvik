@@ -36,6 +36,9 @@
   "mail_to": [
     "backup-admins@example.local"
   ],
+  "multiple_datastore_mail_to": [
+    "storage-admins@example.local"
+  ],
   "max_backup_threads": 2,
   "incremental_baseline_time": "20:00",
   "full_backup_unrestricted_days": [

@@ -125,6 +125,7 @@ function Import-NarvikConfig {
         'smtp_password_file',
         'mail_from',
         'mail_to',
+        'multiple_datastore_mail_to',
         'max_backup_threads',
         'full_backup_unrestricted_days',
         'full_backup_limited_days',
@@ -453,6 +454,7 @@ function Import-NarvikConfig {
     $smtpPasswordFile = $null
     $mailFrom = ''
     $mailTo = @()
+    $multipleDatastoreMailTo = @()
 
     if (-not [string]::IsNullOrWhiteSpace($smtpServer)) {
         $smtpPortValue = Get-NarvikConfigValue -Config $config -Key 'smtp_port' -Default 25
@@ -498,6 +500,15 @@ function Import-NarvikConfig {
         foreach ($address in $mailTo) {
             if ($address -notmatch $emailPattern) {
                 throw [System.Exception]::new("Configuration key 'mail_to' contains an invalid email address: '$address'.")
+            }
+        }
+
+        # Optional. An empty list means the multiple-datastore alert is not sent.
+        $multipleDatastoreMailToValue = Get-NarvikConfigValue -Config $config -Key 'multiple_datastore_mail_to' -Default $null
+        $multipleDatastoreMailTo = @($multipleDatastoreMailToValue | ForEach-Object { ([string]$_).Trim() } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        foreach ($address in $multipleDatastoreMailTo) {
+            if ($address -notmatch $emailPattern) {
+                throw [System.Exception]::new("Configuration key 'multiple_datastore_mail_to' contains an invalid email address: '$address'.")
             }
         }
     }
@@ -590,6 +601,7 @@ function Import-NarvikConfig {
         smtp_password_file                    = $smtpPasswordFile
         mail_from                             = $mailFrom
         mail_to                               = $mailTo
+        multiple_datastore_mail_to            = $multipleDatastoreMailTo
         max_backup_threads                    = $maxThreads
         full_backup_unrestricted_days         = $fullBackupUnrestrictedDays
         full_backup_limited_days              = $fullBackupLimitedDays
